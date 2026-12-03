@@ -9,8 +9,13 @@
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
+
+# The triage step runs python3; inside `nix flake check` the builder's PATH has none, so
+# hand the step the directory of the interpreter running this test (as the iac test does).
+STEP_PATH = os.pathsep.join([os.path.dirname(sys.executable), os.environ.get("PATH", "/usr/bin:/bin")])
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "nix-scan.yml"
@@ -47,7 +52,7 @@ class NixScanPosture(unittest.TestCase):
             step.write_text(self.SCRIPT)
             return subprocess.run(
                 ["bash", "-e", str(step)], capture_output=True, text=True,
-                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "VULNX_RC": rc,
+                env={"PATH": STEP_PATH, "VULNX_RC": rc,
                      "REPORT": str(report), "REPORT_ONLY": report_only, "GRACE_EXPIRES": grace},
             )
 

@@ -10,6 +10,7 @@
 # The record's correct digest is a pure function of its own contents, so every fixture
 # here computes its expected value with the real script rather than hardcoding one.
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -19,6 +20,11 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "env-record.yml"
 SCRIPT = ROOT / "tools" / "cloud-env-check.mjs"
+# The step runs node. Keep the caller's PATH first (the flake check puts nixpkgs' node
+# there; a nix build sandbox has no /usr/local/bin/node), then the runner's usual dirs.
+STEP_PATH = os.pathsep.join(
+    p for p in [os.environ.get("PATH", ""), "/usr/local/bin:/usr/bin:/bin"] if p
+)
 
 BASE = {
     "handshake": {"variable": "TEST_ENV_CONFIG", "prefix": "TEST_"},
@@ -67,7 +73,7 @@ class EnvRecord(unittest.TestCase):
                 ["bash", "-e", str(step)],
                 capture_output=True, text=True, cwd=td,
                 env={
-                    "PATH": "/usr/local/bin:/usr/bin:/bin",
+                    "PATH": STEP_PATH,
                     "CONFIG": "cloud-environment.json",
                     "SCRIPT": script_name,
                 },
@@ -133,7 +139,7 @@ class EnvRecord(unittest.TestCase):
                 ["bash", "-e", str(step)],
                 capture_output=True, text=True, cwd=td,
                 env={
-                    "PATH": "/usr/local/bin:/usr/bin:/bin",
+                    "PATH": STEP_PATH,
                     "CONFIG": "nope.json",
                     "SCRIPT": "nope.mjs",
                 },
