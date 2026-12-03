@@ -86,6 +86,7 @@ concerns:
     owner: actionlint
     stage: pr
     domain: quality
+    # actionlint runs inside code-scan.yml.
 
   - concern: iac-misconfiguration
     owner: iac-scan.yml

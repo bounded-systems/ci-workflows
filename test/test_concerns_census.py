@@ -168,6 +168,11 @@ class TestClassify(unittest.TestCase):
         got = missing(cp.classify_concerns(wf(c=f"uses: {LANE}code-scan.yml@x\n"), CONCERNS))
         self.assertFalse(got & {"committed-secrets", "code-bug-patterns", "workflow-security"})
 
+    def test_code_scan_lane_covers_workflow_syntax(self):
+        got = missing(cp.classify_concerns(wf(c=f"uses: {LANE}code-scan.yml@x\n"), CONCERNS))
+        self.assertNotIn("workflow-syntax", got)
+        self.assertIn("workflow-syntax", missing(cp.classify_concerns(wf(a="name: x\n"), CONCERNS)))
+
 
 class TestBuildInPr(unittest.TestCase):
     def test_nix_build_on_pull_request_is_flagged(self):
@@ -261,7 +266,7 @@ class TestRulesetCoverage(unittest.TestCase):
         self.assertEqual(t["sbom-scan.yml"], {"public_only": True, "needs_tf": False})
         self.assertEqual(t["iac-scan.yml"], {"public_only": False, "needs_tf": True})
         self.assertEqual(t["gitleaks"], {"public_only": False, "needs_tf": False})
-        self.assertEqual({"semgrep", "zizmor"} - set(t), set())
+        self.assertEqual({"semgrep", "zizmor", "actionlint"} - set(t), set())
 
     def test_public_repo_with_tf_gets_every_lane(self):
         c = covered()

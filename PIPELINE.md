@@ -96,7 +96,7 @@ lanes in this repo:
 | Lane | Tools | Concerns |
 |---|---|---|
 | `sbom-scan.yml` | Syft SBOM, then osv-scanner | `dependency-vulnerabilities`, `licenses` |
-| `code-scan.yml` | gitleaks, Semgrep `p/default`, zizmor (offline) | `committed-secrets`, `code-bug-patterns`, `workflow-security` |
+| `code-scan.yml` | gitleaks, Semgrep `p/default`, zizmor (offline), actionlint | `committed-secrets`, `code-bug-patterns`, `workflow-security`, `workflow-syntax` |
 | `iac-scan.yml` | Trivy config, TFLint | `iac-misconfiguration` (only when the repo has `*.tf`) |
 | `nix-scan.yml` | `nix eval` to the .drv, sbomnix + vulnxscan `--buildtime` | `nix-inputs` (asserts nothing was built) |
 | `actionlint` | actionlint (repo-standard) | `workflow-syntax` |
