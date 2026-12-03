@@ -8,12 +8,15 @@ name: code-scan
 #   (b) Semgrep OSS (community edition) - insecure code patterns in the current tree;
 #   (c) zizmor - security problems in the repo's GitHub Actions workflows and actions
 #       (template injection, excessive permissions, unpinned uses, credential
-#       persistence, ...).
+#       persistence, ...);
+#   (d) actionlint - workflow SYNTAX and typing errors (bad expressions, unknown contexts,
+#       invalid events, mistyped inputs, undefined needs, ...): the `workflow-syntax`
+#       concern.
 #
 # SAME SUPPLY-CHAIN POLICY AS osv-scan.yml (see its header): the org enforces full-SHA
 # pinning and a third-party action can invoke nested actions by tag, which pinning the
 # parent cannot exempt. So no gitleaks-action and no semgrep action. gitleaks is a release
-# binary pinned by version + sha256; zizmor likewise; Semgrep is a container image pinned
+# binary pinned by version + sha256; zizmor and actionlint likewise; Semgrep is a container image pinned
 # by digest. The
 # only `uses:` are first-party actions/* pinned by full SHA.
 #
@@ -32,7 +35,8 @@ on:
           Directory Semgrep scans, relative to the repository root. gitleaks always
           scans the whole repository's history regardless: a secret committed under a
           path you do not scan is still a leaked secret. zizmor always audits the
-          repository's workflows and actions, whatever this is set to.
+          repository's workflows and actions, and actionlint its workflows, whatever this is
+          set to.
         type: string
         default: "."
       # No `ref` input, deliberately (unlike osv-scan.yml): a caller-chosen checkout ref
@@ -40,7 +44,7 @@ on:
       # that triggered the caller.
       report-only:
         description: >-
-          Downgrade FINDINGS (leaked secrets, Semgrep rule hits, zizmor findings) from a hard failure to
+          Downgrade FINDINGS (leaked secrets, Semgrep rule hits, zizmor and actionlint findings) from a hard failure to
           a warning. This is an ADOPTION GRACE SETTING, not a posture choice: see
           osv-scan.yml and REMEDIATION.md. Tool and network failures still fail hard
           regardless. Note a leaked secret is not cleared by fixing the tree: rotate it,
@@ -189,8 +193,59 @@ jobs:
           set +e
           zizmor --offline --persona regular --no-progress --color never .
           rc=$?
+          # 3 means "no inputs". That is N/A only when the repo really has nothing zizmor
+          # reads (workflows, action.yml, dependabot config), checked independently here;
+          # otherwise 3 stays a tool failure. Repos with no workflows got a red code-scan
+          # on every PR from the org baseline before this.
+          if [ "${rc}" = "3" ] && [ -z "$(find . -path ./.git -prune -o \( -path './.github/workflows/*.yml' -o -path './.github/workflows/*.yaml' -o -name action.yml -o -name action.yaml -o -path './.github/dependabot.yml' -o -path './.github/dependabot.yaml' \) -type f -print -quit)" ]; then
+            rc=na
+          fi
           echo "rc=${rc}" >> "$GITHUB_OUTPUT"
           echo "zizmor exited ${rc}"
+          exit 0
+
+      # Same provenance model as gitleaks. The digest was computed by downloading the
+      # release asset and running sha256sum, and cross-checked against the
+      # upstream-published checksums file
+      # (https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_checksums.txt),
+      # which lists the same value for actionlint_1.7.12_linux_amd64.tar.gz, and against
+      # the GitHub release asset digest. Re-derive the digest on every bump.
+      - name: Install actionlint v1.7.12 (digest-pinned)
+        env:
+          ACTIONLINT_VERSION: v1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "${RUNNER_TEMP}/actionlint.tar.gz" \
+            "https://github.com/rhysd/actionlint/releases/download/${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION#v}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/actionlint.tar.gz" -C /usr/local/bin actionlint
+          actionlint -version
+
+      # actionlint's exit codes: 0 clean; 1 findings (lint errors); 2 bad command-line
+      # options; 3 fatal error (e.g. no workflows found, unreadable file). Only 1 is a
+      # finding; triage treats 2 and 3 as a tool failure. With no file arguments it
+      # checks the repository's `.github/workflows/` and honors `.github/actionlint.yaml`.
+      #
+      # `-shellcheck= -pyflakes=` turn the external-linter integrations OFF. Left on,
+      # actionlint runs whatever shellcheck/pyflakes happens to be on the runner's PATH,
+      # so findings would depend on the runner image and not on the pinned binary. The
+      # shell-script concern is separate (concerns.yml), and zizmor covers run-block
+      # injection. `-no-color` keeps the log free of escape codes.
+      - name: Lint GitHub Actions workflows (actionlint)
+        id: actionlint
+        run: |
+          set -uo pipefail
+          set +e
+          actionlint -no-color -shellcheck= -pyflakes=
+          rc=$?
+          # 3 is N/A only when there is no workflow file at all (checked independently);
+          # any other 3 is a fatal error and stays a tool failure.
+          if [ "${rc}" = "3" ] && [ -z "$(find .github/workflows -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) -print -quit 2>/dev/null)" ]; then
+            rc=na
+          fi
+          echo "rc=${rc}" >> "$GITHUB_OUTPUT"
+          echo "actionlint exited ${rc}"
           exit 0
 
       - name: Triage results
@@ -198,6 +253,7 @@ jobs:
           GITLEAKS_RC: ${{ steps.gitleaks.outputs.rc }}
           SEMGREP_RC: ${{ steps.semgrep.outputs.rc }}
           ZIZMOR_RC: ${{ steps.zizmor.outputs.rc }}
+          ACTIONLINT_RC: ${{ steps.actionlint.outputs.rc }}
           REPORT_ONLY: ${{ inputs.report-only }}
           GRACE_EXPIRES: ${{ inputs.grace-expires }}
         run: |
@@ -205,7 +261,8 @@ jobs:
           # Exit codes are triaged, not propagated. Only a FINDING is downgradable by
           # report-only: gitleaks 2 (leaks, by the --exit-code above), semgrep 1
           # (findings, by --error) and zizmor 11-14 (findings by severity). zizmor 1
-          # (audit error), 2 (usage) and 3 (no inputs) are failures. An empty rc means the capture step did not run.
+          # (audit error), 2 (usage) and 3 (no inputs) are failures; so are actionlint 2
+          # (usage) and 3 (fatal), while actionlint 1 is a finding. An empty rc means the capture step did not run.
           # Anything else is a tool, network or usage failure and fails hard in every
           # mode: a lane that cannot run must never report green.
           case "${GITLEAKS_RC}" in
@@ -225,6 +282,9 @@ jobs:
               exit 1
               ;;
           esac
+          # "na": the repo has no input for that tool (decided in its capture step).
+          [ "${ZIZMOR_RC}" = "na" ] && echo "zizmor: not applicable, no workflows or actions in this repo." && ZIZMOR_RC=0
+          [ "${ACTIONLINT_RC}" = "na" ] && echo "actionlint: not applicable, no workflow files in this repo." && ACTIONLINT_RC=0
           case "${ZIZMOR_RC}" in
             0|11|12|13|14) ;;
             *)
@@ -234,13 +294,23 @@ jobs:
               exit 1
               ;;
           esac
-          if [ "${GITLEAKS_RC}" = "0" ] && [ "${SEMGREP_RC}" = "0" ] && [ "${ZIZMOR_RC}" = "0" ]; then
-            echo "code-scan: gitleaks, semgrep and zizmor all clean."
+          case "${ACTIONLINT_RC}" in
+            0|1) ;;
+            *)
+              echo "::error::actionlint exited '${ACTIONLINT_RC}' - a tool failure (2 bad"\
+                   "arguments, 3 fatal error such as no workflows found), not a clean"\
+                   "scan. Failing regardless of report-only."
+              exit 1
+              ;;
+          esac
+          if [ "${GITLEAKS_RC}" = "0" ] && [ "${SEMGREP_RC}" = "0" ] && [ "${ZIZMOR_RC}" = "0" ] && [ "${ACTIONLINT_RC}" = "0" ]; then
+            echo "code-scan: gitleaks, semgrep, zizmor and actionlint all clean."
             exit 0
           fi
           [ "${GITLEAKS_RC}" = "2" ] && echo "::error::gitleaks found leaked secret(s) in git history. See the log above."
           [ "${SEMGREP_RC}" = "1" ] && echo "::error::semgrep found issue(s). See the log above."
           [ "${ZIZMOR_RC}" != "0" ] && echo "::error::zizmor found workflow issue(s). See the log above."
+          [ "${ACTIONLINT_RC}" = "1" ] && echo "::error::actionlint found workflow syntax issue(s). See the log above."
           if [ "${REPORT_ONLY}" != "true" ]; then
             exit 1
           fi

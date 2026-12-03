@@ -249,7 +249,7 @@ TOOL_PATTERNS = {
     "semgrep": r"workflows/code-scan\.yml|\bsemgrep\b",
     "codeql": r"github/codeql-action",
     "zizmor": r"workflows/code-scan\.yml|\bzizmor\b",
-    "actionlint": r"\bactionlint\b",
+    "actionlint": r"workflows/code-scan\.yml|\bactionlint\b",
 }
 
 # HEURISTIC: obvious build invocations. A step gated by `if: push` still matches.
