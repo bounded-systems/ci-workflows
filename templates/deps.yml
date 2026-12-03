@@ -1,4 +1,17 @@
 name: deps
+# DEPRECATED 2026-12-02 - DO NOT ADOPT. The org-wide required PR workflow
+# (bounded-systems/.github required-baseline.yml, injected by an org ruleset) now owns
+# dependency scanning on every PR through sbom-scan.yml. Copying this file would add a
+# SECOND owner of the same concern. Repos that already carry a copy should delete
+# .github/workflows/deps.yml.
+#
+# What is left of this template, and why it is not simply deleted: the file is the
+# comparison basis for tools/caller-pins.py and test/test_caller_pins.py, which need
+# exactly one osv-scan pin here, and 64 repos still pin osv-scan.yml. So the pin stays
+# and the triggers do not: `on:` is workflow_dispatch only, which makes a fresh copy
+# inert. The weekly Tuesday rescan below was dropped on purpose - a ruleset-required
+# workflow runs on pull_request / merge_group only, so the baseline cannot rescan an
+# idle repo, and that gap is now unowned until a scheduled lane exists.
 # Dependency scanning via the org's shared lane (infra#104, ci-workflows#1).
 #
 # STANDARDIZED ORG-WIDE CALLER — copy this file byte-identical to
@@ -79,11 +92,6 @@ name: deps
 # NOT path-filtered, deliberately: a check that is skipped on some PRs cannot be
 # made a required check without the skipped-required-check problem.
 on:
-  pull_request:
-  push:
-    branches: [main]
-  schedule:
-    - cron: "23 7 * * 2"
   workflow_dispatch: {}
 concurrency:
   group: deps-${{ github.ref }}

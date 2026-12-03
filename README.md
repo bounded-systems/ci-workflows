@@ -10,7 +10,7 @@ With ~87 public repos to serve, a shared workflow has to live somewhere public.
 
 | workflow | what it does |
 |---|---|
-| `.github/workflows/osv-scan.yml` | Scans a repo's dependency lockfiles against the OSV database. Hard-fails on a known vulnerability. |
+| `.github/workflows/osv-scan.yml` | **DEPRECATED 2026-12-02, use `sbom-scan.yml`.** Scans a repo's dependency lockfiles against the OSV database. Hard-fails on a known vulnerability. Kept (not deleted) while the ~64 repos' `deps.yml` callers still pin it; the org's required baseline now owns dependency scanning on every PR through `sbom-scan`. |
 | `.github/workflows/sbom-scan.yml` | One Syft CycloneDX SBOM over the whole checkout (uploaded as an artifact), scanned once with osv-scanner. Optional `sbom-path` adds a caller-built SBOM (e.g. sbomnix for a Nix closure). Same `report-only` / `grace-expires` posture as `osv-scan`. |
 | `.github/workflows/code-scan.yml` | Scans the repo's **own** code, not its dependencies: gitleaks over full git history, Semgrep OSS (`p/default`, rules fetched from the registry at run time) and zizmor (GitHub Actions workflow security, offline, `regular` persona). Same `report-only` / `grace-expires` posture. |
 | `.github/workflows/nix-scan.yml` | Scans a Nix flake output's build-time closure without building anything (the output is evaluated to its `.drv`; a superset of the runtime closure, so expect more findings): sbomnix `--buildtime` writes a CycloneDX SBOM and `vulnxscan --buildtime` checks it (vulnix/NVD, grype, OSV, which also carries OpenSSF `MAL-*` malicious-package records). Takes `flake-output`; same `report-only` / `grace-expires` posture as `osv-scan`. Uploads the SBOM and report as the `nix-scan` artifact. |
@@ -29,32 +29,20 @@ each embeds in the tree. It exists because ~45 repos were cleared ad hoc during 
 
 ## Relationship to `bounded-systems/.github/required-baseline.yml`
 
-`required-baseline.yml` in the org's `.github` repo describes itself as "the enforced
-security FLOOR for every repo … injected on every repo's PRs by an org ruleset (the
-`workflows` rule)". **It is not injected, and it has never run.** Verified 2026-07-30:
+`required-baseline.yml` in the org's `.github` repo is injected on every repo's PRs by the
+org ruleset `required-baseline` (a `workflows` rule, path `.github/workflows/required-baseline.yml`,
+ref `refs/heads/main`). It is the single PR-time owner of the static scans: its jobs call
+`sbom-scan`, `code-scan` and (when the repo has tracked `*.tf` files) `iac-scan` from this
+repo, pinned by full SHA, report-only until one org-wide grace date. `nix-scan` is not in
+the baseline; a repo that wants it calls it itself.
 
-- the only org rulesets reaching `front-desk-scheduler` are `default-branch-protection`
-  (rule types `deletion`, `non_fast_forward`, `pull_request`, `required_linear_history`,
-  `required_signatures`) and `protect important repos` (`repository_delete`,
-  `repository_transfer`). **Neither contains a `workflows` rule.**
-- `required-baseline` appears **zero times** in that repo's run history.
+That makes the per-repo `deps.yml` caller of `osv-scan.yml` a duplicate owner of the
+dependency concern. It is deprecated: do not adopt it, and repos that carry one should
+delete `.github/workflows/deps.yml`. (An earlier version of this section said the injection
+had never run, on the theory that the org's plan lacked it. That no longer holds: the
+`required-baseline` check appears on PRs.)
 
-The likely cause is the plan: ruleset-injected required workflows are a GitHub Enterprise
-feature and this org is on Free — the same class of limit that already blocked environment
-required-reviewers (`infra/github-admin/README.md`). That makes the injection mechanism
-unavailable rather than misconfigured.
-
-**That is why this repo exists as a per-repo caller rather than an org injection.** Until
-the plan changes, adoption has to be an explicit `uses:` in each repo. `required-baseline.yml`
-should be wired up, deleted, or clearly marked inert — as written it reads like a control
-protecting every repo, and it is not. Tracked in
-[infra#104](https://github.com/bounded-systems/infra/issues/104).
-
-The two also disagree on posture: `required-baseline` is deliberately report-only
-(`continue-on-error: true`); this workflow hard-fails. If the baseline is ever wired up,
-reconcile them rather than running both.
-
-## Using `osv-scan`
+## Using `osv-scan` (deprecated, use `sbom-scan` through the required baseline)
 
 **The standardized way: copy [`templates/deps.yml`](templates/deps.yml) byte-identical to
 `.github/workflows/deps.yml` in the adopting repo.** Identical callers everywhere means
