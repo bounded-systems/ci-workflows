@@ -45,10 +45,19 @@ class TestConcernsFile(unittest.TestCase):
 
     def test_every_concern_has_at_most_one_owner_and_pr_ones_have_one(self):
         for c in CONCERNS:
-            if c["stage"] == "pr":
+            # An active pr concern is judged, so it needs its one owner. A planned pr
+            # concern may name its owner already (licenses) or only a plan.
+            if c["stage"] == "pr" and c["status"] == "active":
                 self.assertTrue(c.get("owner"), c["concern"])
-            else:
+            elif c["stage"] != "pr":
                 self.assertFalse(c.get("owner"), c["concern"])
+
+    def test_every_concern_names_a_known_domain(self):
+        for c in CONCERNS:
+            self.assertIn(c.get("domain"), cp.DOMAINS, c["concern"])
+
+    def test_every_domain_is_used(self):
+        self.assertEqual({c["domain"] for c in CONCERNS}, set(cp.DOMAINS))
 
     def test_unknown_tool_id_is_refused(self):
         with self.assertRaises(ValueError):
@@ -88,9 +97,9 @@ class TestPipelineSpec(unittest.TestCase):
         declared = {c["concern"] for c in CONCERNS}
         listed = set()
         for line in re.findall(r"^Concerns: (.*)$", self.SPEC, re.M):
-            listed |= set(re.findall(r"`([a-z-]+)`", line))
+            listed |= set(re.findall(r"`([a-z0-9-]+)`", line))
         for row in re.findall(r"^\| `[^|]+` \|[^|]+\| (.*) \|$", self.SPEC, re.M):
-            listed |= set(re.findall(r"`([a-z-]+)`", row))
+            listed |= set(re.findall(r"`([a-z0-9-]+)`", row))
         self.assertEqual(listed - declared, set())
         self.assertEqual(declared - listed, set(), "concerns missing from a Concerns:/lane row")
 

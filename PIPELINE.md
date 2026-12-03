@@ -1,10 +1,22 @@
-# The security pipeline
+# The pipeline
 
-This is the one place that says what checks run where, for every repo in
+This is the one place that says which checks run where, for every repo in
 bounded-systems (and, as they adopt, bdelanghe). It was decided with Bobby on
-2026-12-02. [`concerns.yml`](concerns.yml) is the same thing as data: each concern,
-its stage and its one owner. `tools/caller-pins.py --concerns` reports how far each
-repo is from it. A test keeps this file and `concerns.yml` naming the same concerns.
+2026-12-02. Security came first, but the same machinery serves every concern: a
+pinned tool, a stage, one owner, and findings recorded as facts. Licensing, quality,
+accessibility, performance, reliability and cost run through it the same way.
+
+## Where this is kept
+
+- **Here, in code.** This file is the spec. [`concerns.yml`](concerns.yml) is the
+  same spec as data: each concern with its stage, domain and one owner. A test keeps
+  the two naming the same concerns and stages. Changes are reviewed PRs.
+- **The census.** `tools/caller-pins.py --concerns` (scheduled in `caller-pins.yml`)
+  measures how far each repo is from the spec.
+- **facto, graph `research`.** facto holds the reasoning, the findings and the work:
+  - the hub note is `research:note:security-pipeline-hub-2026-12-02`;
+  - `concept:*` vertices hold world and in-house examples;
+  - `todo:security:*` vertices hold the open work.
 
 ## Rules
 
@@ -13,8 +25,9 @@ repo is from it. A test keeps this file and `concerns.yml` naming the same conce
 2. **One owner per concern.** Every concern has exactly one lane or tool that answers
    for it, at one stage. A second tool on the same concern is a duplicate to retire,
    not extra safety. The census reports duplicates.
-3. **PR CI is static analysis only.** No build, no deploy, no network beyond fetching
-   pinned tools and advisory data. Anything that needs a build waits for `merge`.
+3. **PR CI is static analysis only.** No build, no deploy, and no network beyond
+   fetching pinned tools and advisory data. Anything that needs a build waits for
+   `merge`.
 4. **Tools are pinned binaries, not actions.** Each lane installs a release binary
    pinned by version and sha256 and checked against upstream checksums or
    attestations. The only `uses:` are first-party `actions/*` pinned by full SHA. No
@@ -22,38 +35,63 @@ repo is from it. A test keeps this file and `concerns.yml` naming the same conce
 5. **Fail closed.** Only findings can be downgraded, by `report-only` with a dated
    `grace-expires`. A tool failure, an empty target list, or an expired or malformed
    grace date fails hard. A lane that could not run is never green.
-6. **Findings go to facto.** Every lane's results become graph facts (the ASPM layer
-   below). The CI log is not the record.
+6. **Findings go to facto.** Every lane's results become graph facts (see "ASPM").
+   The CI log is not the record.
 7. **No Dependabot, no Renovate.** Updates come from edit tools run by the fleet, and
    cake opens and merges the PRs (see "Dependency updates").
+8. **Dependencies come through the mirror.** A package version is checked once, when
+   it is admitted, and builds resolve only from the mirror (see `intake`).
+9. **The pipeline is measured too.** Each lane has a time budget. Its duration and
+   cache hit rate are tracked like any other finding (see "Performance and cache
+   efficiency").
 
 ## Stages
 
 | # | Stage | Trigger | Gate | Runs |
 |---|---|---|---|---|
+| 0 | `intake` | a new dependency version is requested | admits it to the mirror | scan, cooldown, provenance |
 | 1 | `push` | `git push` from a fleet machine | blocks the push | secrets only |
 | 2 | `pr` | pull request (org ruleset `required-baseline`) | required check | static lanes |
 | 3 | `merge` | push to `main` | blocks release, not merge | re-check, build, artifact scans |
 | 4 | `staging` | release deployed to staging | blocks promotion | running-app tests |
 | 5 | `live` | after staging promotion | alerts | live-account posture |
-| 6 | `scheduled` | cron | alerts | org sweep, outside view, ASPM |
+| 6 | `runtime` | continuously, in production | alerts | heartbeats, logs, audit |
+| 7 | `scheduled` | cron | alerts | org sweep, outside view, ASPM, pipeline metrics |
+
+### 0. intake: the mirror
+
+A dependency is checked when it is admitted, not on every build that uses it. The
+mirror (the local crate mirror, the Nix binary cache, an npm registry proxy) admits a
+version only when all of these hold:
+
+- it is pinned to an exact version and hash;
+- it passes osv and the OpenSSF malicious-package feed;
+- its release is older than the cooldown;
+- its provenance checks out where the registry publishes it.
+
+Builds and lockfiles resolve only from the mirror, so a lockfile entry that points
+anywhere else is a finding (`lockfile-integrity`). The mirror is also the build
+cache: a package is fetched from upstream once and reused by every repo and runner.
+
+Concerns: `dependency-admission`.
 
 ### 1. push: the gateway
 
-Secrets are the one concern worth stopping before a push, because once they reach a
-remote they must be rotated, whatever happens next. `hooksmith` runs pinned gitleaks
-(the same version as `code-scan`) over only the commits being pushed (hooksmith#157).
-It is installed as a global `core.hooksPath` shim on every fleet machine. It is a
-backstop: `--no-verify`, the web UI, and unconfigured machines bypass it, so the
+Secrets are the one concern worth stopping before a push. Once they reach a remote
+they must be rotated, whatever happens next. `hooksmith` runs pinned gitleaks, the
+same version as `code-scan`, over only the commits being pushed (hooksmith#157). It
+is installed as a global `core.hooksPath` shim on every fleet machine. It is a
+backstop: `--no-verify`, the web UI and unconfigured machines bypass it, so the
 owner of `committed-secrets` stays `code-scan` at `pr`. GitHub push protection
-covers public repos too.
+covers public repos as well.
 
 Concerns: `secrets-at-push`.
 
 ### 2. pr: static analysis
 
 Run by `bounded-systems/.github` `required-baseline.yml`, which org ruleset
-21805316 injects into every repo's PRs. It calls the lanes in this repo:
+21805316 injects into every repo's PRs. Since 2026-12-03 (.github#423) it calls the
+lanes in this repo:
 
 | Lane | Tools | Concerns |
 |---|---|---|
@@ -64,110 +102,187 @@ Run by `bounded-systems/.github` `required-baseline.yml`, which org ruleset
 | `actionlint` | actionlint (repo-standard) | `workflow-syntax` |
 
 Org-wide grace: `report-only` until 2027-03-01, one constant in `required-baseline`.
-After that, findings fail PRs.
+After that date, findings fail PRs. The baseline does not yet call `nix-scan` for
+repos with a `flake.nix`.
 
-Retiring as duplicates: `osv-scan.yml` and `templates/deps.yml` (deprecated, 64
-callers to remove), the baseline's inline OSV and `dependency-review` jobs, and
-CodeQL. CodeQL goes (org code-security configuration 256966) once Semgrep runs
-everywhere through the baseline. Bobby approved this on 2026-12-02.
+The static scans still to add are each a planned concern in `concerns.yml`, with
+its intended tool:
+
+- reachability: govulncheck, osv call analysis;
+- lockfile integrity: lockfile-lint, cargo-deny sources;
+- dependency policy: cargo-deny bans;
+- shellcheck;
+- hadolint;
+- statix + deadnix;
+- per-language lint and type checks;
+- static accessibility linting.
+
+Concerns: `vulnerable-code-reachability`, `lockfile-integrity`, `dependency-policy`, `shell-scripts`, `container-files`, `nix-lint`, `lint-and-types`, `static-accessibility`.
+
+Being retired as duplicates:
+
+- `osv-scan.yml` and `templates/deps.yml`, both deprecated, with 64 callers to
+  remove once the org sweep owns the weekly rescan;
+- the baseline's old inline OSV and `dependency-review` jobs, already removed;
+- `repo-standard.yml`'s own OSV and `dependency-review` jobs;
+- CodeQL (org code-security configuration 256966), approved by Bobby on 2026-12-02
+  now that Semgrep runs on every PR.
 
 ### 3. merge: safe to build, then build
 
-On a push to `main`: rerun the static lanes on the merge sha if the PR's results are
-stale, then build, then scan what the build produced. It never deploys and never
-merges anything. A red `main` blocks the next release. It does not block merging.
+On a push to `main`, the merge stage:
+
+1. reruns the static lanes on the merge sha if the PR's results are stale;
+2. builds;
+3. scans what the build produced;
+4. attests the build's provenance.
+
+It never deploys and never merges anything. A red `main` blocks the next release, not
+the merge.
 
 The build-time closure is already scanned at `pr`; the runtime closure needs the
-build. `tofu-plan` is plan only, reviewed, never applied here. Fuzzing is
-time-boxed, parsers first.
+build. `tofu-plan` is plan only, reviewed, and never applied here. Fuzzing is
+time-boxed, parsers first. Benchmarks compare against the previous `main`.
 
-Concerns: `build`, `runtime-closure`, `image`, `tofu-plan`, `fuzzing`.
+Concerns: `build`, `runtime-closure`, `image`, `build-provenance`, `tofu-plan`, `fuzzing`, `benchmarks`.
 
 ### 4. staging: the running app
 
-After a release deploys to staging: DAST (ZAP baseline, nuclei) and API testing
-(schemathesis against the published OpenAPI). A finding blocks promotion.
+These run after a release deploys to staging, and a finding blocks promotion:
 
-Concerns: `dast`, `api-security`.
+- DAST (ZAP baseline, nuclei);
+- API testing (schemathesis against the published OpenAPI);
+- accessibility on the rendered pages (axe, plus the accessibility tree Allie
+  reads);
+- a smoke load with latency budgets.
+
+Concerns: `dast`, `api-security`, `a11y-runtime`, `load`.
 
 ### 5. live: real accounts
 
-After promotion: posture checks against the real accounts (Cloudflare, the GitHub
-org's settings and rulesets, Neon). These are read-only and raise alerts. Rulesets
-are deployed as code, so drift between the declared and live settings is a finding.
+After promotion, posture checks run against the real accounts: Cloudflare, the GitHub
+org's settings and rulesets, and Neon. They are read-only and raise alerts. Rulesets
+are deployed as code, so any drift between the declared and live settings is a
+finding.
 
 Concerns: `cloud-posture`, `saas-posture`.
 
-### 6. scheduled: outside view and over everything
+### 6. runtime: production, observed while it runs
 
-- **Org sweep.** Weekly osv-scanner, gitleaks and zizmor over every repo in the org,
-  including idle ones no PR will touch. A ruleset workflow runs only on PRs, so this
-  is the only thing that rescans them. The first manual run on 2026-12-02 took about
-  5 s for osv over 98 repos and found 35 repos with findings (zod 4.4.3 in 23).
-- **Attack surface (EASM).** What the internet sees: DNS, hosts, open services,
+The 2026-12-02 Tatami outage was days of failing background passes. They were
+visible in the Worker logs, and nobody was told. Runtime is where that is caught:
+
+- **Heartbeats.** A service pings the deadman Worker after each healthy pass, and
+  silence alerts. Tatami was first (infra#1040).
+- **Production logs.** Worker and host logs go into the OTel collector, which alerts
+  on the error rate and on new error signatures.
+- **Audit logs.** The GitHub org audit log, the Cloudflare audit log and broker grant
+  use are watched for unexpected actors and permission changes.
+- **Runtime threats.** Process and file events are watched on the hosts that run
+  agents.
+
+Concerns: `liveness`, `production-logs`, `audit-logs`, `runtime-threats`.
+
+### 7. scheduled: outside view and over everything
+
+- **Org sweep.** osv-scanner, gitleaks and zizmor run weekly over every org repo,
+  including idle repos no PR touches. A ruleset workflow runs only on PRs, so this
+  is the only thing that rescans those. The first manual run on 2026-12-02 took
+  about 5 s for osv over 98 repos and found findings in 35 repos (zod 4.4.3 in 23).
+- **Attack surface (EASM).** What the internet sees: DNS, hosts, open services and
   certificates (subfinder, httpx, nuclei).
-- **ASPM.** facto is the layer over everything. Every lane's findings become facts
-  keyed by repo, package and advisory. That gives one deduplicated view and the
-  answer to "what is exposed right now", which is a query, not a dashboard.
+- **Repo posture.** OpenSSF Scorecard over every repo.
+- **Freshness.** The updater proposes dependency bumps, and cake lands them.
+- **Links, pipeline performance, CI cost, flaky tests.** See below.
+- **ASPM.** See below.
 
-Concerns: `org-sweep`, `attack-surface`, `findings-posture`.
+Concerns: `org-sweep`, `attack-surface`, `repo-posture`, `dependency-freshness`, `broken-links`, `pipeline-performance`, `ci-cost`, `flaky-tests`, `findings-posture`.
+
+## ASPM: the layer over everything
+
+Application security posture management collects every scanner's findings into one
+deduplicated inventory per application. It ranks them by exposure and tracks each
+finding to its fix.
+
+- **Commercial examples:** ArmorCode, Apiiro, Cycode, OX Security, Legit Security,
+  Jit, Aikido, Snyk AppRisk, Wiz Code, Phoenix Security, Kondukto.
+- **Open-source examples:** OWASP DefectDojo (finding import and deduplication from
+  about 200 tools), OWASP Dependency-Track (SBOM-centred, continuous re-evaluation
+  of stored SBOMs against new advisories), SecObserve, Faraday.
+
+Ours is facto. Lanes write SARIF/JSON and SBOMs as artifacts, and a puller loads
+them as facts keyed by repo, package (purl) and advisory. Once the facts are there:
+
+- "what is exposed right now" is a query;
+- a new advisory re-evaluates the stored SBOMs, the way Dependency-Track does, with
+  no rescan;
+- the census itself is one more finding source.
+
+## Performance and cache efficiency
+
+Every lane has a time budget, because a slow lane gets skipped or disabled. Measured
+on 2026-12-03:
+
+| Lane | Duration | Main cost |
+|---|---|---|
+| `sbom-scan` | 7–8 s | |
+| `code-scan` | 22–33 s | Semgrep, 16–24 s |
+| `iac-scan` | 17 s | checkout |
+| `nix-scan` | 185 s | `nix eval` plus vulnxscan, 176 s |
+| baseline `discover` | 12 s | runner hardening |
+
+`nix-scan` is the outlier and the first candidate for the cache below. Cache
+efficiency is measured as hits over runs per lane. It goes into facto with the
+durations (`pipeline-performance`), and spend goes alongside the Claude spend
+lattice (`ci-cost`).
 
 ## Caching: scans as derivations
 
-Planned, not built. Each scan becomes a Nix derivation whose inputs are exactly what
-can change its answer:
+This is planned, not built. Each scan becomes a Nix derivation whose inputs are
+exactly what can change its answer:
 
-- a `lib.fileset` of the files the tool reads (lockfiles for osv, `*.tf` for iac, and
-  so on);
+- a `lib.fileset` of the files the tool reads (lockfiles for osv, `*.tf` for iac,
+  and so on);
 - the pinned tool;
 - the pinned rules, as a fixed-output derivation (for example a Semgrep ruleset
   snapshot);
-- the advisory database snapshot, as a fixed-output derivation, refreshed on a
+- the advisory database snapshot, also a fixed-output derivation, refreshed on a
   schedule.
 
-Each input sets its own hash, so the cache busts exactly when the input it covers
-changes. An unchanged repo with an unchanged advisory snapshot is a cache hit. A new
-advisory snapshot rescans everything, which is correct. Tools must run fully offline
-to fit (osv-scanner `--offline-vulnerabilities`, zizmor `--offline`). Outputs are
-reports that feed facto.
+Each input sets its own hash, so the cache busts exactly when that input changes.
+An unchanged repo with an unchanged advisory snapshot is a cache hit, and a new
+advisory snapshot rescans everything, which is correct. To fit, tools must run fully
+offline (osv-scanner `--offline-vulnerabilities`, zizmor `--offline`). The outputs
+are reports that feed facto.
 
 ## Dependency updates
 
 There is no Dependabot or Renovate App. Edit tools propose the change, and cake opens
 and merges the PR through the normal pipeline:
 
-- `nix flake update` for Nix inputs;
-- `npm-check-updates --cooldown` for npm and JSR-via-npm;
-- `cargo update` for Rust;
+- `nix flake update`;
+- `npm-check-updates --cooldown`;
+- `cargo update`;
 - `pinact` for action SHAs;
-- `tofu init -upgrade` for Terraform providers.
+- `tofu init -upgrade`.
 
-The cooldown applies everywhere: a release must be some days old before it is
-adopted. Several fixes, such as zod across 23 repos, are stale lockfiles under ranges
-that already allow the fixed version. That is the updater's job, not a code change.
+The cooldown applies everywhere. Many fixes, zod across 23 repos for example, are
+stale lockfiles under ranges that already allow the fixed version. That is the
+updater's job, not a code change.
 
 ## Shared dependencies
 
 - **In-process helpers** become packages, versioned and scanned once.
-- **Network-facing stacks** (hono, the MCP SDK) become one service, the MCP host, so
-  a fix ships once instead of in every repo.
+- **Network-facing stacks** (hono, the MCP SDK) become one service, the MCP host.
 - **The toolchain** is one shared Nix input.
 
 ## Known gaps
 
 - **JSR has no vulnerability feed.** It is not an OSV ecosystem and has no purl type
-  (purl-spec#457, open since 2025-04-10). Third-party JSR packages are unscanned. Any
-  upstream filing needs Bobby's OK.
+  (purl-spec#457, open since 2025-04-10), so third-party JSR packages are unscanned.
+  Any upstream filing needs Bobby's OK.
 - **Repos outside the org** (bdelanghe/chitin, home, darwin; empathic/facto) are not
   reached by the org ruleset. They adopt through their own authors, and through cake
-  for wip/bdelanghe repos.
-- **Private repos** skip `sbom-scan` in the baseline. That is a spend decision; see
+  for `wip/bdelanghe` repos.
+- **Private repos skip `sbom-scan`** in the baseline. That is a spend decision; see
   the `if:` on it in `required-baseline.yml`.
-
-## Where things are tracked
-
-- The facto graph `research` holds the reasoning and the work. The hub note is
-  `research:note:security-pipeline-hub-2026-12-02`. Concept vertices
-  (`concept:sast` and others) carry world and in-house examples. Todos are
-  `todo:security:*`.
-- The census is `caller-pins.yml` and `tools/caller-pins.py --concerns`.

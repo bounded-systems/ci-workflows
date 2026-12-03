@@ -224,7 +224,9 @@ def template_pin(root):
 CONCERNS_FILE = "concerns.yml"
 # The pipeline's stages, in order (PIPELINE.md). Only `pr` is judged by the census:
 # the others are not visible from a repo's workflow files.
-STAGES = ("push", "pr", "merge", "staging", "live", "scheduled")
+STAGES = ("intake", "push", "pr", "merge", "staging", "live", "runtime", "scheduled")
+DOMAINS = ("security", "supply-chain", "licensing", "quality", "accessibility",
+           "performance", "reliability", "cost")
 # Never audited: this repo defines the lanes, the other two are org config.
 EXEMPT_REPOS = frozenset({"ci-workflows", ".github", ".github-private"})
 

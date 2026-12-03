@@ -1,35 +1,48 @@
-# Declared security concerns: each has exactly ONE owning lane or tool, at ONE stage.
+# Declared concerns: each has exactly ONE owning lane or tool, at ONE stage.
 # PIPELINE.md is the prose spec; this file is its data. A concern added here must be
 # named in PIPELINE.md too (test/test_concerns_census.py checks both directions).
 # Policy (Bobby, 2026-12-02): every concern has exactly one owner; PR CI is static
-# analysis only, with no builds. tools/caller-pins.py --concerns reads this file
-# and reports, per repo, MISSING (no owner used), DUPLICATE (two or more tools on
-# one concern) and BUILD-IN-PR (heuristic). Report-only.
+# analysis only, with no builds. Security came first, but the same machinery (a
+# pinned tool, a stage, one owner, findings into facto) carries every domain below.
+# tools/caller-pins.py --concerns reads this file and reports, per repo, MISSING (no
+# owner used), DUPLICATE (two or more tools on one concern) and BUILD-IN-PR
+# (heuristic). Report-only.
 #
 # Grammar is a tiny YAML subset (no pyyaml on runners): a `concerns:` list of flat
 # maps, values are scalars or inline [a, b] lists. Tool ids must be keys of
 # TOOL_PATTERNS in tools/caller-pins.py, which holds how each is detected.
 #
-# stage:   push | pr | merge | staging | live | scheduled (PIPELINE.md, in that order).
-#          Only `pr` concerns carry an `owner`, because only they are detectable from
-#          a repo's workflow files and judged by the census.
-# plan:    free text: the intended owner for a concern not yet judged (any stage).
+# stage:   intake | push | pr | merge | staging | live | runtime | scheduled
+#          (PIPELINE.md, in that order). Only active `pr` concerns carry an `owner`,
+#          because only they are detectable from workflow files and judged.
+# domain:  security | supply-chain | licensing | quality | accessibility |
+#          performance | reliability | cost
+# plan:    free text: the intended owner for a concern not yet judged.
 # status:  active (default) | planned (declared, not yet judged).
 # known-duplicate: conflicting tools reported as duplicates but NOT yet retired
 #          (shown as "pending decision", not an error).
 concerns:
-  # --- push: the gateway, before anything leaves the machine ---------------------
+  # --- intake: a dependency is admitted to the mirror before any build may use it -----
+  - concern: dependency-admission
+    stage: intake
+    domain: supply-chain
+    status: planned
+    plan: package mirror admits a pinned version only after osv + OpenSSF MAL scan, a release-age cooldown and a provenance check; builds resolve only from the mirror
+
+  # --- push: the gateway, before anything leaves the machine ---------------------------
   - concern: secrets-at-push
     stage: push
+    domain: security
     status: planned
     plan: hooksmith pre-push gitleaks (hooksmith#157), same pinned gitleaks as code-scan
     # A backstop, not the owner of committed-secrets: --no-verify, the web UI and
     # unconfigured machines bypass it, and code-scan at pr catches those.
 
-  # --- pr: static analysis only, no build ------------------------------------------
+  # --- pr: static analysis only, no build ----------------------------------------------
   - concern: dependency-vulnerabilities
     owner: sbom-scan.yml
     stage: pr
+    domain: security
     conflicts: [osv-scan.yml, osv-scanner-inline, dependency-review-action, dependabot-alerts]
     # All ecosystems, including OpenSSF MAL. osv-scan.yml is deprecated (ci-workflows#56).
     # dependabot-alerts is a repo setting: not detectable from workflow files.
@@ -37,104 +50,255 @@ concerns:
   - concern: nix-inputs
     owner: nix-scan.yml
     stage: pr
+    domain: security
     # Works from the derivation graph (sbomnix --buildtime), without building.
 
   - concern: licenses
     owner: sbom-scan.yml
     stage: pr
+    domain: licensing
     status: planned
     # Planned via osv-scanner --licenses.
 
   - concern: committed-secrets
     owner: gitleaks
     stage: pr
+    domain: security
     conflicts: [trufflehog]
     # gitleaks runs inside code-scan.yml. GitHub push protection is on for public repos.
 
   - concern: code-bug-patterns
     owner: semgrep
     stage: pr
+    domain: security
     conflicts: [codeql]
     known-duplicate: [codeql]
-    # Semgrep runs inside code-scan.yml. CodeQL retirement is approved by Bobby
-    # (2026-12-02) once Semgrep runs in every repo through required-baseline; until
-    # then CodeQL is a known duplicate, not an error.
+    # Semgrep runs inside code-scan.yml, now on every org PR via required-baseline.
+    # CodeQL retirement is approved (Bobby, 2026-12-02); a known duplicate until done.
 
   - concern: workflow-security
     owner: zizmor
     stage: pr
+    domain: security
     # zizmor runs inside code-scan.yml.
 
   - concern: workflow-syntax
     owner: actionlint
     stage: pr
+    domain: quality
 
   - concern: iac-misconfiguration
     owner: iac-scan.yml
     stage: pr
+    domain: security
     # Trivy config + TFLint; required-baseline runs it when the repo has *.tf files.
 
-  # --- merge: safe to build, then build; never deploys -----------------------------
+  - concern: vulnerable-code-reachability
+    stage: pr
+    domain: security
+    status: planned
+    plan: govulncheck for Go, osv-scanner call analysis for Rust; ranks dependency findings by whether our code calls the vulnerable function
+
+  - concern: lockfile-integrity
+    stage: pr
+    domain: supply-chain
+    status: planned
+    plan: lockfile-lint (https only, allowed registries, integrity hashes present); cargo-deny sources; a lockfile that resolves outside the mirror is a finding
+
+  - concern: dependency-policy
+    stage: pr
+    domain: supply-chain
+    status: planned
+    plan: cargo-deny bans and duplicate versions; a deny-list of packages and maintainers kept in one org file
+
+  - concern: shell-scripts
+    stage: pr
+    domain: quality
+    status: planned
+    plan: shellcheck over *.sh and workflow run blocks (actionlint already calls it for run blocks)
+
+  - concern: container-files
+    stage: pr
+    domain: security
+    status: planned
+    plan: hadolint over Dockerfiles and Containerfiles
+
+  - concern: nix-lint
+    stage: pr
+    domain: quality
+    status: planned
+    plan: statix + deadnix over *.nix
+
+  - concern: lint-and-types
+    stage: pr
+    domain: quality
+    status: planned
+    plan: each language's own linter and type checker (clippy, deno lint/check, tsc, ruff), called by one lane per language, not per repo
+
+  - concern: static-accessibility
+    stage: pr
+    domain: accessibility
+    status: planned
+    plan: eslint-plugin-jsx-a11y and an HTML/ARIA linter on markup; the running-app check is a11y-runtime at staging
+
+  # --- merge: safe to build, then build; never deploys ---------------------------------
   - concern: build
     stage: merge
+    domain: reliability
     status: planned
     plan: nix build of the evaluated .drv after the pr lanes re-pass on the merge sha
 
   - concern: runtime-closure
     stage: merge
+    domain: security
     status: planned
     plan: sbomnix + vulnxscan over the BUILT runtime closure (the pr lane sees build-time only)
 
   - concern: image
     stage: merge
+    domain: security
     status: planned
     plan: Trivy/Grype over built OCI images
 
+  - concern: build-provenance
+    stage: merge
+    domain: supply-chain
+    status: planned
+    plan: SLSA provenance and a signed artifact SBOM attested on every built artifact (actions/attest-build-provenance), verified before deploy
+
   - concern: tofu-plan
     stage: merge
+    domain: reliability
     status: planned
     plan: tofu plan against live state, plan reviewed, no apply
     # Hits the live API, so it does not belong in PR CI.
 
   - concern: fuzzing
     stage: merge
+    domain: security
     status: planned
     plan: cargo-fuzz / go fuzz / atheris on parsers, time-boxed
 
-  # --- staging: the running app ------------------------------------------------------
+  - concern: benchmarks
+    stage: merge
+    domain: performance
+    status: planned
+    plan: criterion / hyperfine / bundle size against the previous main; a regression past a threshold blocks release
+
+  # --- staging: the running app --------------------------------------------------------
   - concern: dast
     stage: staging
+    domain: security
     status: planned
     plan: ZAP baseline / nuclei against the staging deploy
 
   - concern: api-security
     stage: staging
+    domain: security
     status: planned
     plan: schemathesis against the staging OpenAPI
+
+  - concern: a11y-runtime
+    stage: staging
+    domain: accessibility
+    status: planned
+    plan: axe-core (Playwright) on the staging pages, plus the accessibility-tree read Allie already does
+
+  - concern: load
+    stage: staging
+    domain: performance
+    status: planned
+    plan: k6 smoke load against staging with latency budgets
 
   # --- live: real accounts, after staging ----------------------------------------------
   - concern: cloud-posture
     stage: live
+    domain: security
     status: planned
     plan: Prowler (Cloudflare, GitHub org settings) against the live accounts
 
   - concern: saas-posture
     stage: live
+    domain: security
     status: planned
     plan: GitHub org/repo settings drift (rulesets-as-code drift check)
+
+  # --- runtime: production, observed while it runs -------------------------------------
+  - concern: liveness
+    stage: runtime
+    domain: reliability
+    status: planned
+    plan: deadman heartbeats from each service's own health pass (Tatami first, infra#1040); silence alerts
+
+  - concern: production-logs
+    stage: runtime
+    domain: reliability
+    status: planned
+    plan: Worker and host logs into the OTel collector; error-rate and new-error-signature alerts; findings into facto
+
+  - concern: audit-logs
+    stage: runtime
+    domain: security
+    status: planned
+    plan: GitHub org audit log, Cloudflare audit log and broker grant use, watched for unexpected actors and permission changes
+
+  - concern: runtime-threats
+    stage: runtime
+    domain: security
+    status: planned
+    plan: Falco-style process and file events on phobos and the hosts that run agents
 
   # --- scheduled: outside view and over everything -------------------------------------
   - concern: org-sweep
     stage: scheduled
+    domain: security
     status: planned
     plan: weekly osv-scanner + gitleaks + zizmor over every org repo (rescans idle repos)
 
   - concern: attack-surface
     stage: scheduled
+    domain: security
     status: planned
     plan: EASM over public DNS/hosts (subfinder, httpx, nuclei)
 
+  - concern: repo-posture
+    stage: scheduled
+    domain: supply-chain
+    status: planned
+    plan: OpenSSF Scorecard over every org repo (token permissions, pinned deps, branch protection)
+
+  - concern: dependency-freshness
+    stage: scheduled
+    domain: supply-chain
+    status: planned
+    plan: the updater (nix flake update, npm-check-updates --cooldown, cargo update, pinact) proposes; cake opens and merges
+
+  - concern: broken-links
+    stage: scheduled
+    domain: quality
+    status: planned
+    plan: lychee over docs and sites (needs the network, so not at pr)
+
+  - concern: pipeline-performance
+    stage: scheduled
+    domain: performance
+    status: planned
+    plan: per-lane duration, queue time and cache hit rate from the Actions API into facto; a lane past its time budget is a finding
+
+  - concern: ci-cost
+    stage: scheduled
+    domain: cost
+    status: planned
+    plan: billable Actions minutes and runner spend per repo and lane, alongside the Claude spend lattice
+
+  - concern: flaky-tests
+    stage: scheduled
+    domain: reliability
+    status: planned
+    plan: tests that both pass and fail on one sha, from run history; quarantined with an issue
+
   - concern: findings-posture
     stage: scheduled
+    domain: security
     status: planned
     plan: ASPM in facto - every lane's findings as graph facts, deduplicated per repo
