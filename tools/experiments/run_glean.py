@@ -97,10 +97,11 @@ def main(out):
         "answer": {
             "ran": ran,
             "indexed_a_subject": False,
-            "reason": "no release assets or tags; the only official artefact is the demo image, whose indexer "
-                      "covers Flow over a React checkout; no SCIP or TypeScript/Python/Rust indexer ships in it "
-                      "(see scip_indexer_in_image), so none of the three subjects can be indexed without building "
-                      "Glean from source (a Haskell and C++ build)",
+            "reason": "no release assets or tags; the only official artefact is the demo image (glean CLI, "
+                      "glean-server, glean-hyperlink and the flow binary, over a React demo). Its schema includes "
+                      "scip and lsif predicates, but no SCIP, TypeScript, Python or Rust indexer binary ships in "
+                      "it (see scip_indexer_in_image), so no subject can be indexed without building Glean's "
+                      "indexers from source (a Haskell and C++ build) or writing a SCIP-to-facts converter",
             "evidence": ev,
             "run": run,
         },
