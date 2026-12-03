@@ -26,6 +26,7 @@ import sys
 import time
 
 KIND = "/kythe/node/kind"
+GO_TOOLCHAIN = "go1.22.12"
 
 
 def vkey(v):
@@ -90,7 +91,13 @@ def run_go(kythe, subject, out):
     sh([ex, "-help"], out / "go-extract-help.log", cwd=subject, env=env)
     # The extractor takes import paths, not directories: the module path from go.mod, all packages.
     module = next(l.split()[1] for l in (subject / "go.mod").read_text().splitlines() if l.startswith("module "))
-    goroot = subprocess.run(["go", "env", "GOROOT"], capture_output=True, text=True).stdout.strip()
+    # v0.0.76's go_indexer reads Go export data only up to the Go 1.22 format (the runner's Go
+    # writes version 2 and the indexer panics "unsupported version: 2"), so the extraction
+    # uses a pinned 1.22 toolchain, fetched by the go command (checksummed by the Go sumdb).
+    env["GOTOOLCHAIN"] = GO_TOOLCHAIN
+    p = subprocess.run(["go", "env", "GOROOT"], capture_output=True, text=True, cwd=subject, env=env)
+    goroot = p.stdout.strip()
+    res["go_toolchain"] = GO_TOOLCHAIN
     rc, s1 = sh([ex, "-output", str(work / "go.kzip"), "-corpus", env["KYTHE_CORPUS"], "-goroot", goroot,
                  "-v", module + "/..."],
                 out / "go-extract.log", cwd=subject, env=env)
