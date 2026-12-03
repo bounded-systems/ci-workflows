@@ -22,7 +22,6 @@ name: code-structure-experiments
 # container image pinned by digest, the same one code-scan.yml runs.
 
 on:
-  push: {branches: [code-structure-experiments]} # TEMP-DEV: removed before review
   workflow_dispatch:
   schedule:
     - cron: "23 5 1 * *" # monthly, the 1st at 05:23 UTC
