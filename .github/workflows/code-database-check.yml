@@ -1,0 +1,61 @@
+name: code-database-check
+
+# Proves the code-database library (nix/code-database.nix, flake `lib.<system>`) on a
+# Linux runner: CodeQL's extractors and tracer are Linux-first, so this is the real
+# test; a darwin run only covers the syntax trees. Each flake check is its own job so a
+# failure (the Go tracer, say) is visible without hiding the others.
+#
+# NOT a required check and not wired into any org workflow: it is the library plus its
+# tests. It runs only when the library, its fixtures or the flake change.
+#
+# NETWORK: the only network access is the query-pack fixed-output derivations
+# (`codeql pack download`), which Nix allows because their hash is declared.
+# LICENCE: this lane creates CodeQL databases in CI. That is permitted for this repo
+# only if it counts as an open-source codebase on GitHub.com (see the PR description).
+
+on:
+  pull_request:
+    paths:
+      - "nix/**"
+      - "tools/code-database/**"
+      - "test/fixtures/code-database/**"
+      - "test/check_code_database.py"
+      - "flake.nix"
+      - "flake.lock"
+      - ".github/workflows/code-database-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
+          - code-database-syntax-ts
+          - code-database-syntax-py
+          - code-database-syntax-go
+          - code-database-db-ts
+          - code-database-db-py
+          - code-database-db-go
+          - code-database-analyze-ts
+          - code-database-analyze-py
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Same pin as nix-scan.yml.
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
+        with:
+          github_access_token: ${{ github.token }}
+
+      - name: Build the check
+        env:
+          CHECK: ${{ matrix.check }}
+        run: nix build ".#checks.x86_64-linux.${CHECK}" -L --max-jobs 2 --no-link --print-build-logs
