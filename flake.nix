@@ -51,6 +51,14 @@
           touch $out
         '';
 
+        # Mirrors self-test's org-sweep posture step. Its own derivation, like iac-scan's.
+        # The triage step runs python3, which the test hands to the step from its own interpreter.
+        org-sweep-posture = pkgs.runCommand "org-sweep-posture" { } ''
+          cd ${self}
+          ${pkgs.python3}/bin/python3 test/test_org_sweep_posture.py
+          touch $out
+        '';
+
         # Mirrors self-test's `env-check-digest` job. Separate derivation because it
         # guards a different lane: a red here means env-check-drift would misfire on
         # every ADOPTING repo (their correctly-vendored copies measured against a stale

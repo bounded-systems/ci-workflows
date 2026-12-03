@@ -226,6 +226,9 @@ jobs:
       # Same bash -e triage check for the iac-scan lane, plus its target discovery.
       - name: iac-scan triage and target discovery under bash -e
         run: python3 test/test_iac_scan_posture.py
+      # Same bash -e triage check for the scheduled org-sweep lane (ci-workflows#61).
+      - name: org-sweep triage under bash -e
+        run: python3 test/test_org_sweep_posture.py
       # The pure half of the caller-pin reconciler: extraction and classification.
       # The census itself needs the network and the org, so it lives in
       # caller-pins.yml — but the rule that a stale pin is a VALID commit, and that

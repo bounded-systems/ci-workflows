@@ -1,0 +1,267 @@
+name: org-sweep
+# Scheduled org-wide rescan, so IDLE repos still hear about new advisories (ci-workflows#61).
+#
+# WHY: the per-repo osv-scan callers (deps.yml) are deprecated, and their weekly schedule is
+# the only rescan a repo with no PRs gets today. The org ruleset's required-baseline runs
+# only on pull requests, so a repo nobody touches is never re-examined. This lane lists
+# every non-archived repo in bounded-systems, shallow-clones each, and runs osv-scanner,
+# gitleaks and zizmor over the clones, once a week.
+#
+# REPORT-ONLY BY DESIGN: it alerts, it does not gate. Findings never fail the run. What DOES
+# fail it, hard: a tool that exited anything but clean-or-findings, a missing or unparseable
+# report, a public repo that could not be cloned, and zero repos scanned. A sweep that cannot
+# run must never report green.
+#
+# TOKEN: the same pattern as caller-pins.yml's concerns census. The only credential is
+# github.token, which lists the org's repos and reads public ones. A private repo it cannot
+# clone is reported as `unreadable` in the summary, not silently dropped and not counted
+# clean. No new credential or broker entry.
+#
+# SAME SUPPLY-CHAIN POLICY AS osv-scan.yml: release binaries pinned by version + sha256
+# (same versions and digests as sbom-scan.yml and code-scan.yml; bump together), and no
+# `uses:` at all, so there is no action to pin.
+#
+# gitleaks runs in `dir` mode on the shallow clone (one commit, no history): this lane is a
+# freshness rescan of what is checked in, not a history audit. zizmor runs --offline
+# --persona regular, as in code-scan.yml.
+on:
+  schedule:
+    - cron: "17 7 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: org-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ORG: bounded-systems
+      OUT: ${{ runner.temp }}/org-sweep
+    steps:
+      - name: Install osv-scanner v2.4.0 (digest-pinned)
+        env:
+          OSV_VERSION: v2.4.0
+          OSV_SHA256: 15314940c10d26af9c6649f150b8a47c1262e8fc7e17b1d1029b0e479e8ed8a0
+        run: |
+          set -euo pipefail
+          curl -sSfL -o /usr/local/bin/osv-scanner \
+            "https://github.com/google/osv-scanner/releases/download/${OSV_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SHA256}  /usr/local/bin/osv-scanner" | sha256sum -c -
+          chmod +x /usr/local/bin/osv-scanner
+          osv-scanner --version
+
+      - name: Install gitleaks v8.30.1 (digest-pinned)
+        env:
+          GITLEAKS_VERSION: v8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "${RUNNER_TEMP}/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION#v}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/gitleaks.tar.gz" -C /usr/local/bin gitleaks
+          gitleaks version
+
+      - name: Install zizmor v1.33.1 (digest-pinned)
+        env:
+          ZIZMOR_VERSION: v1.33.1
+          ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "${RUNNER_TEMP}/zizmor.tar.gz" \
+            "https://github.com/zizmorcore/zizmor/releases/download/${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ZIZMOR_SHA256}  ${RUNNER_TEMP}/zizmor.tar.gz" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/zizmor.tar.gz" -C /usr/local/bin zizmor
+          zizmor --version
+
+      # repos.tsv: name <TAB> private(true|false) <TAB> cloned(1|0). Clone failures are
+      # recorded, not fatal here; the triage step decides what they mean.
+      - name: Clone every non-archived repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${OUT}/clones" "${OUT}/gitleaks" "${OUT}/zizmor"
+          gh repo list "${ORG}" --no-archived --limit 1000 \
+            --json name,isPrivate --jq '.[] | [.name, .isPrivate] | @tsv' > "${OUT}/listing.tsv"
+          : > "${OUT}/repos.tsv"
+          while IFS=$'\t' read -r name private; do
+            if git clone -q --depth 1 --no-tags "https://github.com/${ORG}/${name}.git" \
+                "${OUT}/clones/${name}" 2>/dev/null; then
+              printf '%s\t%s\t1\n' "${name}" "${private}" >> "${OUT}/repos.tsv"
+            else
+              rm -rf "${OUT}/clones/${name}"
+              printf '%s\t%s\t0\n' "${name}" "${private}" >> "${OUT}/repos.tsv"
+            fi
+          done < "${OUT}/listing.tsv"
+          echo "listed $(wc -l < "${OUT}/listing.tsv") repos, cloned $(ls "${OUT}/clones" | wc -l)"
+
+      # Every scan step records its exit codes in rc.tsv (tool, repo-or-"all", rc) and
+      # exits 0; the triage step is the only place that decides pass/fail. osv-scanner
+      # exits 1 for findings, gitleaks 2 (via --exit-code), zizmor 11-14 by severity.
+      - name: Scan dependencies (osv-scanner)
+        run: |
+          set -uo pipefail
+          : > "${OUT}/rc.tsv"
+          osv-scanner scan source -r --format json "${OUT}/clones" > "${OUT}/osv.json" 2> "${OUT}/osv.err"
+          rc=$?
+          printf 'osv\tall\t%s\n' "${rc}" >> "${OUT}/rc.tsv"
+          tail -n 5 "${OUT}/osv.err" || true
+          echo "osv-scanner exited ${rc}"
+
+      - name: Scan for secrets (gitleaks, dir mode)
+        run: |
+          set -uo pipefail
+          for d in "${OUT}"/clones/*/; do
+            name="$(basename "${d}")"
+            gitleaks dir --no-banner --redact --exit-code 2 \
+              --report-format json --report-path "${OUT}/gitleaks/${name}.json" "${d}" > /dev/null 2>&1
+            printf 'gitleaks\t%s\t%s\n' "${name}" "$?" >> "${OUT}/rc.tsv"
+          done
+
+      - name: Audit workflows (zizmor)
+        run: |
+          set -uo pipefail
+          for d in "${OUT}"/clones/*/; do
+            name="$(basename "${d}")"
+            (cd "${d}" && zizmor --offline --persona regular --format json --no-progress --color never .) \
+              > "${OUT}/zizmor/${name}.json" 2> /dev/null
+            printf 'zizmor\t%s\t%s\n' "${name}" "$?" >> "${OUT}/rc.tsv"
+          done
+
+      - name: Triage results
+        if: always()
+        run: |
+          set -uo pipefail
+          # Fail-closed inputs: no repo list, or no rc rows, means the earlier steps did not run.
+          if [ ! -s "${OUT}/repos.tsv" ]; then
+            echo "::error::no repos listed - the clone step did not run or the org listing was empty."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json, os, sys
+
+          out = os.environ["OUT"]
+          errors = []
+
+          def err(msg):
+              errors.append(msg)
+
+          repos = []  # (name, private, cloned)
+          for line in open(os.path.join(out, "repos.tsv")).read().splitlines():
+              name, private, cloned = line.split("\t")
+              repos.append((name, private == "true", cloned == "1"))
+          scanned = [n for n, _, c in repos if c]
+          if not scanned:
+              err("zero repos were scanned")
+          unreadable = [n for n, p, c in repos if not c and p]
+          for n, p, c in repos:
+              if not c and not p:
+                  err(f"public repo {n} could not be cloned")
+
+          rcs = {}
+          rc_path = os.path.join(out, "rc.tsv")
+          if os.path.exists(rc_path):
+              for line in open(rc_path).read().splitlines():
+                  tool, repo, rc = line.split("\t")
+                  rcs[(tool, repo)] = rc
+          else:
+              err("rc.tsv is missing - the scan steps did not run")
+
+          def load(path):
+              try:
+                  with open(path) as f:
+                      return json.load(f)
+              except (OSError, ValueError) as e:
+                  err(f"{path}: missing or unparseable ({e})")
+                  return None
+
+          # osv-scanner: 0 clean, 1 findings. Anything else is a tool failure.
+          osv_counts = {}
+          osv_rc = rcs.get(("osv", "all"), "")
+          if osv_rc not in ("0", "1"):
+              err(f"osv-scanner exited {osv_rc!r} - a tool failure, not a clean scan")
+          osv = load(os.path.join(out, "osv.json"))
+          if isinstance(osv, dict):
+              prefix = os.path.join(out, "clones") + os.sep
+              for res in osv.get("results") or []:
+                  path = (res.get("source") or {}).get("path", "")
+                  rel = path[len(prefix):] if path.startswith(prefix) else path
+                  repo = rel.split(os.sep)[0]
+                  n = sum(len(p.get("vulnerabilities") or []) for p in res.get("packages") or [])
+                  osv_counts[repo] = osv_counts.get(repo, 0) + n
+          elif osv is not None:
+              err("osv.json is not a JSON object")
+
+          gl_counts, gl_all = {}, {}
+          zz_counts, zz_all = {}, {}
+          for name in scanned:
+              rc = rcs.get(("gitleaks", name), "")
+              if rc not in ("0", "2"):
+                  err(f"gitleaks exited {rc!r} on {name} - a tool failure")
+              rep = load(os.path.join(out, "gitleaks", name + ".json"))
+              if isinstance(rep, list):
+                  gl_counts[name] = len(rep)
+                  gl_all[name] = rep
+              elif rep is not None:
+                  err(f"gitleaks report for {name} is not a list")
+
+              rc = rcs.get(("zizmor", name), "")
+              # 3 = no inputs collected: a repo with no workflows, legitimately nothing to audit.
+              if rc not in ("0", "3", "11", "12", "13", "14"):
+                  err(f"zizmor exited {rc!r} on {name} - a tool failure")
+              if rc == "3":
+                  zz_counts[name], zz_all[name] = 0, []
+                  continue
+              rep = load(os.path.join(out, "zizmor", name + ".json"))
+              if isinstance(rep, list):
+                  zz_counts[name] = len(rep)
+                  zz_all[name] = rep
+              elif rep is not None:
+                  err(f"zizmor report for {name} is not a list")
+
+          # One JSON per tool, in the artifact. Written even on failure, for debugging.
+          json.dump({"repos": scanned, "unreadable": unreadable, "osv": osv}, open(os.path.join(out, "osv-sweep.json"), "w"))
+          json.dump(gl_all, open(os.path.join(out, "gitleaks-sweep.json"), "w"))
+          json.dump(zz_all, open(os.path.join(out, "zizmor-sweep.json"), "w"))
+
+          lines = ["## org-sweep", "",
+                   f"Scanned {len(scanned)} repos; {len(unreadable)} private unreadable "
+                   "(github.token reads public repos only).", "",
+                   "| repo | osv vulns | gitleaks | zizmor |", "|---|---:|---:|---:|"]
+          tot = [0, 0, 0]
+          for name in sorted(scanned):
+              row = (osv_counts.get(name, 0), gl_counts.get(name, 0), zz_counts.get(name, 0))
+              tot = [a + b for a, b in zip(tot, row)]
+              if any(row):
+                  lines.append(f"| {name} | {row[0]} | {row[1]} | {row[2]} |")
+          lines += [f"| **total ({len(scanned)} repos)** | **{tot[0]}** | **{tot[1]}** | **{tot[2]}** |"]
+          if unreadable:
+              lines += ["", "Unreadable: " + ", ".join(sorted(unreadable))]
+          if errors:
+              lines += ["", "### Failures", ""] + [f"- {e}" for e in errors]
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          text = "\n".join(lines) + "\n"
+          if summary:
+              with open(summary, "a") as f:
+                  f.write(text)
+          print(text)
+          for e in errors:
+              print(f"::error::{e}")
+          sys.exit(1 if errors else 0)
+          PY
+
+      - name: Upload sweep reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: org-sweep
+          path: |
+            ${{ runner.temp }}/org-sweep/*-sweep.json
+          if-no-files-found: error
