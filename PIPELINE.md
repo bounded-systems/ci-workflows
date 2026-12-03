@@ -175,15 +175,35 @@ the binary cache. Dev shells use that closure (`dev-environment`).
 The build is also when the code's structure is cheapest to capture
 (`code-database`). The compiler already parses everything, so a CodeQL database is
 extracted during that build (CodeQL reads source as the compiler sees it; it
-cannot analyze a finished binary). A tree-sitter AST is emitted next to it. Both are
-derivation outputs keyed on the source. The weekly `code-dataflow` queries, Semgrep
-and facto read them instead of parsing again, and a new query pack reruns over every
-cached database without a rebuild.
+cannot analyze a finished binary). In a Nix build the extraction runs inside the
+build derivation itself, because the sandbox hides the compiler from anything
+outside it. The build emits four layers, each a derivation output keyed on the
+source:
+
+| Output | What it is | Made by |
+|---|---|---|
+| **codeql-db** | data flow and control flow | CodeQL, wrapping the compiler |
+| **ast** | the language's own tree, accurate | the native parser: `syn` (Rust, through `syn-serde`), Python `ast`, `go/ast` + `go/types`, the TypeScript compiler or oxc (ESTree), `rnix-parser` (Nix); tree-sitter only where none exists |
+| **cst** | one uniform tree across languages | tree-sitter, typed by each grammar's `node-types.json` |
+| **scip** | symbols: definitions, references, implementations | scip-typescript, scip-python, scip-go, `rust-analyzer scip` |
+
+`metrics.json` beside them records which parser and version made each layer, the
+files read and the time taken. The weekly `code-dataflow` queries, Semgrep and facto
+read these outputs instead of parsing again, and a new query pack reruns over every
+cached database without a rebuild. Only `scip`, the findings and the metrics are
+loaded into facto (`code-graph`, below); the trees stay in the binary cache and are
+read on demand.
+
+Generalized ASTs were considered and not adopted as the stored form: Semgrep's
+generic AST is internal to Semgrep, Babelfish UAST is abandoned, srcML covers few
+languages, and OMG ASTM has no maintained tools. A code property graph (Joern,
+Fraunhofer AISEC) duplicates what `codeql-db` already gives. SCIP is the
+cross-language layer because it is a published schema with maintained indexers.
 
 A deploy is not part of merge. It is a separate dispatched run that mints a
 short-lived token only after a passkey ceremony (`deploy-authorization`).
 
-Concerns: `build`, `runtime-closure`, `image`, `build-provenance`, `tofu-plan`, `fuzzing`, `benchmarks`, `dev-environment`, `code-database`, `deploy-authorization`.
+Concerns: `build`, `runtime-closure`, `image`, `build-provenance`, `tofu-plan`, `fuzzing`, `benchmarks`, `dev-environment`, `code-database`, `code-graph`, `deploy-authorization`.
 
 ### 4. staging: the running app
 
@@ -264,6 +284,61 @@ them as facts keyed by repo, package (purl) and advisory. Once the facts are the
 - a new advisory re-evaluates the stored SBOMs, the way Dependency-Track does, with
   no rescan;
 - the census itself is one more finding source.
+
+### Code structure in facto (`code-graph`)
+
+This is planned, not built. facto holds one graph (`todo:facto:one-graph`), so code
+facts join the people, meetings, trips and decisions already there.
+
+**What is loaded, and what is not.** Whole trees are millions of nodes and change on
+every commit, so they stay in the binary cache under their hash. facto gets:
+
+| Vertex | Id | Comes from |
+|---|---|---|
+| **Repo** | `repo:<owner>/<name>` | the org listing |
+| **Commit** | `commit:<repo>@<sha>` | the merge run; `main` only |
+| **Document** | `doc:<repo>:<path>@<blob>` | `scip` documents |
+| **Symbol** | `sym:<scip symbol string>` | `scip`; exported symbols first |
+| **Package** | `pkg:<purl>` | the SBOM, shared with ASPM |
+| **Advisory** | `adv:<osv id>` | osv-scanner |
+| **Finding** | `finding:<tool>:<rule>:<doc>:<line>` | SARIF from every lane |
+| **LaneRun** | `run:<lane>:<repo>@<sha>` | the lane-metrics record |
+| **CodeIndex** | `index:<repo>@<sha>:<language>` | the store path and hash of each layer, plus `metrics.json` |
+
+Edges follow the org rule `<label>:<src>:<dst>`: `contains` (Commit→Document),
+`defines` and `references` (Document→Symbol), `implements` (Symbol→Symbol),
+`provided_by` (Symbol→Package, from the SCIP package field), `affects`
+(Advisory→Package), `in` (Finding→Document), `at` (Finding→Symbol, when a finding's
+range falls in a definition), `found_by` (Finding→LaneRun), `indexes`
+(CodeIndex→Commit).
+
+**How it is loaded.** One loader job runs at merge, after the build, as the CI
+identity with a write grant scoped to that graph. It reads the derivation outputs
+and lane artifacts, and bulk-upserts them. Upserts are keyed by blob hash, so an
+unchanged file writes nothing. A `Commit` that is no longer `main`'s head keeps its
+edges for history, and reads take the head. Apps never query facto directly; they
+read projections built from it.
+
+**What it answers.** Each is one query:
+- Reachability: an `Advisory` affects a `Package` that provides a `Symbol` our
+  `Document`s reference. That ranks a dependency finding by whether we call the
+  vulnerable code (`vulnerable-code-reachability`) across repos, not only inside one.
+- Blast radius: every repo that references a symbol before it changes.
+- Duplication: the same symbol defined in several repos (shared-dependency
+  candidates).
+- Findings by symbol: which functions carry the most findings, and from which tools.
+- Introspection: `LaneRun` gives files read, time and findings per run for
+  `decision-review`.
+
+**Phases.**
+1. `Finding`, `LaneRun`, `Package` and `Advisory` from the existing lane artifacts
+   (needs the lane-metrics emission, the loader and its write grant).
+2. `scip` for the TypeScript, Python and Go repos on `main`, exported symbols only;
+   `defines`, `references` and `provided_by`.
+3. Reachability and blast-radius queries as projections; then Rust through
+   rust-analyzer.
+4. Measure: rows per repo, load time and query time. Widen to every symbol only if
+   those budgets hold.
 
 ## Performance and cache efficiency
 
