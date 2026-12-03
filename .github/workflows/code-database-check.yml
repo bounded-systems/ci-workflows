@@ -40,10 +40,17 @@ jobs:
           - code-database-syntax-ts
           - code-database-syntax-py
           - code-database-syntax-go
+          - code-database-syntax-rs
+          - code-database-syntax-nix
           - code-database-scip-go
+          - code-database-scip-ts
+          - code-database-scip-py
+          - code-database-scip-rs
           - code-database-db-ts
           - code-database-db-py
           - code-database-db-go
+          - code-database-db-rs
+          - code-database-db-nix
           - code-database-analyze-ts
           - code-database-analyze-py
     steps:
