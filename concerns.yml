@@ -74,7 +74,8 @@ concerns:
     conflicts: [codeql]
     known-duplicate: [codeql]
     # Semgrep runs inside code-scan.yml, now on every org PR via required-baseline.
-    # CodeQL retirement is approved (Bobby, 2026-12-02); a known duplicate until done.
+    # CodeQL default setup is off org-wide (2026-12-03); a repo's own codeql workflow
+    # file is still a known duplicate here. CodeQL's deeper analysis is code-dataflow.
 
   - concern: workflow-security
     owner: zizmor
@@ -255,6 +256,16 @@ concerns:
     domain: security
     status: planned
     plan: weekly osv-scanner + gitleaks + zizmor over every org repo (rescans idle repos)
+    # org-sweep.yml landed (ci-workflows#66); planned until its findings reach facto.
+
+  - concern: code-dataflow
+    stage: scheduled
+    domain: security
+    status: planned
+    plan: weekly CodeQL (security-extended queries) per language, run by a ci-workflows lane over every org repo; findings into facto
+    # Not a duplicate of code-bug-patterns: Semgrep at pr matches patterns within a
+    # file, while CodeQL tracks taint across functions and files. It left pr
+    # (2026-12-03) because it takes minutes and needs a build for compiled languages.
 
   - concern: attack-surface
     stage: scheduled
