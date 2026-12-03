@@ -207,6 +207,270 @@ def template_pin(root):
     return sha
 
 
+# ---------------------------------------------------------------------------
+# CONCERNS CENSUS (--concerns)
+#
+# The pin census above only ever sees repos that adopted the osv-scan lane: it
+# fetches deps.yml and reads a 404 as "not a caller", so a repo that never
+# adopted ANY lane is invisible. This mode starts from every repo instead, lists
+# its .github/workflows/*, and asks the policy question per concern (declared in
+# concerns.yml): does exactly one owning lane/tool cover it? Report-only.
+#
+# Detection is regex over workflow TEXT (comments stripped), like the pin
+# extraction above: `uses:` lines and obvious inline tool invocations. It is a
+# heuristic. It cannot see repo settings (Dependabot alerts) or a tool run from a
+# script outside .github/workflows, and says so rather than guessing.
+# ---------------------------------------------------------------------------
+CONCERNS_FILE = "concerns.yml"
+# Never audited: this repo defines the lanes, the other two are org config.
+EXEMPT_REPOS = frozenset({"ci-workflows", ".github", ".github-private"})
+
+# Tool id -> regex over comment-stripped workflow text. None = not detectable
+# from workflow files (reported as such, never silently counted as absent).
+# The three code-scan tools also match a call to the code-scan.yml lane, which
+# runs all of them.
+TOOL_PATTERNS = {
+    "sbom-scan.yml": r"workflows/sbom-scan\.yml",
+    "osv-scan.yml": r"workflows/osv-scan\.yml",
+    "osv-scanner-inline": r"osv-scanner",
+    "dependency-review-action": r"actions/dependency-review-action",
+    "dependabot-alerts": None,
+    "nix-scan.yml": r"workflows/nix-scan\.yml",
+    "iac-scan.yml": r"workflows/iac-scan\.yml",
+    "gitleaks": r"workflows/code-scan\.yml|\bgitleaks\b",
+    "trufflehog": r"trufflehog",
+    "semgrep": r"workflows/code-scan\.yml|\bsemgrep\b",
+    "codeql": r"github/codeql-action",
+    "zizmor": r"workflows/code-scan\.yml|\bzizmor\b",
+    "actionlint": r"\bactionlint\b",
+}
+
+# HEURISTIC: obvious build invocations. A step gated by `if: push` still matches.
+BUILD_PATTERNS = [
+    r"\bnix build\b", r"\bnix-build\b", r"\bdocker (?:buildx )?build\b",
+    r"docker/build-push-action", r"\bcargo build\b", r"\bgo build\b",
+    r"\bnpm run build\b", r"\bgradle(?:w)? build\b", r"\bmvn (?:-\S+ )*package\b",
+]
+# `on: pull_request`, `on: [push, pull_request]`, or a `pull_request:` key.
+PR_TRIGGER = re.compile(r"^\s*(?:on:.*\bpull_request(?:_target)?\b|pull_request(?:_target)?\s*:)", re.M)
+
+
+def strip_comments(text):
+    """Drop YAML comments (whole-line and trailing) so prose cannot match a tool."""
+    out = []
+    for line in text.splitlines():
+        line = re.sub(r"(^|\s)#.*$", "", line)
+        if line.strip():
+            out.append(line)
+    return "\n".join(out)
+
+
+def parse_concerns(text):
+    """Parse concerns.yml, a deliberately tiny YAML subset: a `concerns:` list of
+    flat maps whose values are scalars or inline `[a, b]` lists. No pyyaml on
+    runners, so this is the whole grammar and anything else raises."""
+    entries, cur = [], None
+    for n, raw in enumerate(text.splitlines(), 1):
+        line = re.sub(r"(^|\s)#.*$", "", raw).rstrip()
+        if not line.strip() or line.strip() == "concerns:":
+            continue
+        m = re.match(r"^(\s*)(- )?([a-z-]+):\s*(.*)$", line)
+        if not m:
+            raise ValueError(f"{CONCERNS_FILE}:{n}: cannot parse {raw!r}")
+        _, dash, key, val = m.groups()
+        if dash:
+            cur = {}
+            entries.append(cur)
+        if cur is None:
+            raise ValueError(f"{CONCERNS_FILE}:{n}: key before first entry")
+        val = val.strip()
+        if val.startswith("["):
+            if not val.endswith("]"):
+                raise ValueError(f"{CONCERNS_FILE}:{n}: list must be inline")
+            cur[key] = [v.strip().strip("\"'") for v in val[1:-1].split(",") if v.strip()]
+        else:
+            cur[key] = val.strip("\"'")
+    for e in entries:
+        if not e.get("concern") or e.get("stage") not in ("pr", "post-merge"):
+            raise ValueError(f"{CONCERNS_FILE}: entry needs concern and stage pr|post-merge: {e}")
+        e.setdefault("status", "active")
+        e.setdefault("conflicts", [])
+        e.setdefault("known-duplicate", [])
+        for t in ([e["owner"]] if e.get("owner") else []) + e["conflicts"]:
+            if t not in TOOL_PATTERNS:
+                raise ValueError(f"{CONCERNS_FILE}: {e['concern']}: unknown tool id {t!r}")
+    return entries
+
+
+def detect_tools(workflows):
+    """Tool ids used anywhere in `workflows` ({path: text})."""
+    found = set()
+    for text in workflows.values():
+        body = strip_comments(text)
+        for tool, pat in TOOL_PATTERNS.items():
+            if pat and re.search(pat, body):
+                found.add(tool)
+    return found
+
+
+def builds_in_pr(workflows):
+    """HEURISTIC: [(path, matched-command)] for pull_request-triggered workflows
+    that run an obvious build. Reusable-only (workflow_call) files are skipped:
+    their trigger is the caller's, which is scanned on its own."""
+    hits = []
+    for path, text in sorted(workflows.items()):
+        body = strip_comments(text)
+        if not PR_TRIGGER.search(body):
+            continue
+        for pat in BUILD_PATTERNS:
+            m = re.search(pat, body)
+            if m:
+                hits.append((path, m.group(0)))
+                break
+    return hits
+
+
+def classify_concerns(workflows, concerns):
+    """Findings for one repo: [{kind: MISSING|DUPLICATE|BUILD-IN-PR, ...}].
+
+    Only `pr`-stage, non-planned, owned concerns are judged. MISSING: the owner is
+    not used (a conflicting tool alone does not satisfy it; it is named in
+    `covered_by`). DUPLICATE: two or more tools cover the concern."""
+    used = detect_tools(workflows)
+    out = []
+    for c in concerns:
+        if c["stage"] != "pr" or c["status"] == "planned" or not c.get("owner"):
+            continue
+        tools = [c["owner"]] + c["conflicts"]
+        present = [t for t in tools if t in used]
+        if c["owner"] not in used:
+            out.append({"kind": "MISSING", "concern": c["concern"], "owner": c["owner"],
+                        "covered_by": present})
+        if len(present) >= 2:
+            extra = [t for t in present if t != c["owner"]]
+            out.append({"kind": "DUPLICATE", "concern": c["concern"], "tools": present,
+                        "known": all(t in c["known-duplicate"] for t in extra) and c["owner"] in present})
+    for path, cmd in builds_in_pr(workflows):
+        out.append({"kind": "BUILD-IN-PR", "path": path, "command": cmd, "heuristic": True})
+    return out
+
+
+def _repo_ref(entry, default_org):
+    return tuple(entry.split("/", 1)) if "/" in entry else (default_org, entry)
+
+
+def fetch_workflows(owner, repo, token):
+    """{path: text} for .github/workflows/*.y(a)ml, or None if the repo is
+    unreadable (no such repo or no access: GitHub answers both with 404). An
+    absent workflows dir on a readable repo is {}. Non-404 errors RAISE."""
+    status, body, _ = _get(f"{API}/repos/{owner}/{repo}", token)
+    if status == 404:
+        return None, {}
+    if status != 200:
+        raise RuntimeError(f"{owner}/{repo}: HTTP {status} reading repo metadata")
+    meta = json.loads(body)
+    if meta.get("archived"):
+        return "archived", {}
+    status, body, _ = _get(f"{API}/repos/{owner}/{repo}/contents/.github/workflows", token)
+    if status == 404:
+        return "ok", {}
+    if status != 200:
+        raise RuntimeError(f"{owner}/{repo}: HTTP {status} listing .github/workflows")
+    files = {}
+    for f in json.loads(body):
+        if f.get("type") == "file" and f["name"].endswith((".yml", ".yaml")):
+            st, b, _ = _get(f"{API}/repos/{owner}/{repo}/contents/{f['path']}", token,
+                            accept="application/vnd.github.raw+json")
+            if st != 200:
+                raise RuntimeError(f"{owner}/{repo}: HTTP {st} reading {f['path']}")
+            files[f["path"]] = b.decode("utf-8", "replace")
+    return "ok", files
+
+
+def format_findings(name, findings):
+    lines = [name]
+    for f in findings:
+        if f["kind"] == "MISSING":
+            note = f" (covered only by {', '.join(f['covered_by'])})" if f["covered_by"] else ""
+            lines.append(f"  MISSING {f['concern']} (owner {f['owner']}){note}")
+        elif f["kind"] == "DUPLICATE":
+            note = " [known duplicate, pending decision]" if f["known"] else ""
+            lines.append(f"  DUPLICATE {f['concern']} ({', '.join(f['tools'])}){note}")
+        else:
+            lines.append(f"  BUILD-IN-PR [heuristic] {f['path']}: `{f['command']}`")
+    return lines
+
+
+def concerns_main(args, root, token):
+    concerns = parse_concerns((root / CONCERNS_FILE).read_text())
+    if not token:
+        print("::error::--concerns needs a token: it lists each repo's workflows through the API "
+              "(60 requests/hour unauthenticated, far fewer than the org needs)")
+        return 1
+    if args.repos:
+        listing = [{"ref": _repo_ref(n.strip(), args.org), "private": False}
+                   for n in args.repos.split(",") if n.strip()]
+    else:
+        listing = [{"ref": (args.org, r["name"]), "private": r["private"]}
+                   for r in list_org_repos(args.org, token)]
+    listing += [{"ref": _repo_ref(n.strip(), args.org), "private": False}
+                for n in (args.extra_repos or "").split(",") if n.strip()]
+
+    examined, exempt, unreadable, errors, report = [], [], [], [], {}
+    for r in listing:
+        owner, name = r["ref"]
+        full = f"{owner}/{name}"
+        if name in EXEMPT_REPOS:
+            exempt.append(full)
+            continue
+        try:
+            state, files = fetch_workflows(owner, name, token)
+        except RuntimeError as e:
+            errors.append(str(e))
+            continue
+        if state is None:
+            unreadable.append(full)
+        elif state == "archived":
+            exempt.append(full)
+        else:
+            examined.append(full)
+            report[full] = classify_concerns(files, concerns)
+
+    kinds = lambda k: sum(1 for fs in report.values() for f in fs if f["kind"] == k)
+    summary = {
+        "examined": len(examined), "exempt": len(exempt), "unreadable": len(unreadable),
+        "missing": kinds("MISSING"), "duplicate": kinds("DUPLICATE"),
+        "build_in_pr_heuristic": kinds("BUILD-IN-PR"),
+        "repos_clean": sum(1 for fs in report.values() if not fs), "errors": len(errors),
+    }
+    if args.json:
+        print(json.dumps({"summary": summary, "repos": report, "unreadable": unreadable,
+                          "exempt": exempt, "errors": errors}, indent=1))
+    else:
+        for full in sorted(report):
+            if report[full]:
+                print("\n".join(format_findings(full, report[full])))
+        for u in unreadable:
+            print(f"unreadable {u} (no such repo, or the token cannot read it)")
+        for e in errors:
+            print(f"::warning::{e}")
+        print(f"exempt: {', '.join(sorted(exempt)) or 'none'}")
+        print("note: dependabot-alerts is a repo setting and cannot be detected from workflow files; "
+              "BUILD-IN-PR is a text heuristic")
+        print()
+    print("FDS-CONCERNS-RESULT " + json.dumps(summary, separators=(",", ":")))
+
+    if not examined:
+        print("::error::examined ZERO repos — refusing to report success on an empty census")
+        return 1
+    if errors:
+        return 1
+    if summary["missing"] and args.fail_on_missing:
+        print(f"::error::{summary['missing']} MISSING concern(s) across the fleet")
+        return 1
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Report adopting repos whose osv-scan pin lags the template.")
     ap.add_argument("--org", default="bounded-systems")
@@ -218,11 +482,20 @@ def main(argv=None):
     ap.add_argument("--repo-root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     ap.add_argument("--json", action="store_true", help="emit the full report as JSON")
     ap.add_argument("--fail-on-lag", action="store_true", help="exit 1 if any caller is behind")
+    ap.add_argument("--concerns", action="store_true",
+                    help="concerns census: per repo, report MISSING/DUPLICATE security concerns "
+                         "(concerns.yml) and BUILD-IN-PR; examines repos with no osv-scan caller too")
+    ap.add_argument("--extra-repos", help="comma-separated owner/name repos appended to the census "
+                                          "(non-org repos, when the token can read them)")
+    ap.add_argument("--fail-on-missing", action="store_true",
+                    help="with --concerns: exit 1 if any concern has no owner")
     args = ap.parse_args(argv)
 
     import pathlib
     root = pathlib.Path(args.repo_root)
     token = real_token()
+    if args.concerns:
+        return concerns_main(args, root, token)
     tpl = template_pin(root)
 
     if args.repos:

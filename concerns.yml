@@ -1,0 +1,80 @@
+# Declared security concerns: each has exactly ONE owning lane or tool.
+# Policy (Bobby, 2026-12-02): every concern has exactly one owner; PR CI is static
+# analysis only, with no builds. tools/caller-pins.py --concerns reads this file
+# and reports, per repo, MISSING (no owner used), DUPLICATE (two or more tools on
+# one concern) and BUILD-IN-PR (heuristic). Report-only.
+#
+# Grammar is a tiny YAML subset (no pyyaml on runners): a `concerns:` list of flat
+# maps, values are scalars or inline [a, b] lists. Tool ids must be keys of
+# TOOL_PATTERNS in tools/caller-pins.py, which holds how each is detected.
+#
+# stage:   pr | post-merge. Only `pr` concerns with an owner are judged.
+# status:  active (default) | planned (declared, not yet judged).
+# known-duplicate: conflicting tools reported as duplicates but NOT yet decided
+#          against (shown as "pending decision", not an error).
+concerns:
+  - concern: dependency-vulnerabilities
+    owner: sbom-scan.yml
+    stage: pr
+    conflicts: [osv-scan.yml, osv-scanner-inline, dependency-review-action, dependabot-alerts]
+    # All ecosystems, including OpenSSF MAL. osv-scan.yml is being superseded.
+    # dependabot-alerts is a repo setting: not detectable from workflow files.
+
+  - concern: nix-inputs
+    owner: nix-scan.yml
+    stage: pr
+    # Works from the derivation graph, without building.
+
+  - concern: licenses
+    owner: sbom-scan.yml
+    stage: pr
+    status: planned
+    # Planned via osv-scanner --licenses.
+
+  - concern: committed-secrets
+    owner: gitleaks
+    stage: pr
+    conflicts: [trufflehog]
+    # gitleaks runs inside code-scan.yml.
+
+  - concern: code-bug-patterns
+    owner: semgrep
+    stage: pr
+    conflicts: [codeql]
+    known-duplicate: [codeql]
+    # Semgrep runs inside code-scan.yml. CodeQL retirement is NOT yet approved by
+    # Bobby: a known duplicate pending decision, not an error.
+
+  - concern: workflow-security
+    owner: zizmor
+    stage: pr
+    # zizmor runs inside code-scan.yml.
+
+  - concern: workflow-syntax
+    owner: actionlint
+    stage: pr
+
+  - concern: iac-misconfiguration
+    owner: iac-scan.yml
+    stage: pr
+    # Lane is being added separately; it may not be on main yet.
+
+  - concern: tofu-plan
+    stage: post-merge
+    # Hits the live API, so it does not belong in PR CI.
+
+  - concern: runtime-closure
+    stage: post-merge
+    # No owner yet.
+
+  - concern: image
+    stage: post-merge
+    # No owner yet.
+
+  - concern: fuzzing
+    stage: post-merge
+    # No owner yet.
+
+  - concern: dast
+    stage: post-merge
+    # No owner yet.
