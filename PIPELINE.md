@@ -182,10 +182,10 @@ source:
 
 | Output | What it is | Made by |
 |---|---|---|
-| `codeql-db` | data flow and control flow | CodeQL, wrapping the compiler |
-| `ast` | the language's own tree, accurate | the native parser: `syn` (Rust, through `syn-serde`), Python `ast`, `go/ast` + `go/types`, the TypeScript compiler or oxc (ESTree), `rnix-parser` (Nix); tree-sitter only where none exists |
-| `cst` | one uniform tree across languages | tree-sitter, typed by each grammar's `node-types.json` |
-| `scip` | symbols: definitions, references, implementations | scip-typescript, scip-python, scip-go, `rust-analyzer scip` |
+| **codeql-db** | data flow and control flow | CodeQL, wrapping the compiler |
+| **ast** | the language's own tree, accurate | the native parser: `syn` (Rust, through `syn-serde`), Python `ast`, `go/ast` + `go/types`, the TypeScript compiler or oxc (ESTree), `rnix-parser` (Nix); tree-sitter only where none exists |
+| **cst** | one uniform tree across languages | tree-sitter, typed by each grammar's `node-types.json` |
+| **scip** | symbols: definitions, references, implementations | scip-typescript, scip-python, scip-go, `rust-analyzer scip` |
 
 `metrics.json` beside them records which parser and version made each layer, the
 files read and the time taken. The weekly `code-dataflow` queries, Semgrep and facto
@@ -295,15 +295,15 @@ every commit, so they stay in the binary cache under their hash. facto gets:
 
 | Vertex | Id | Comes from |
 |---|---|---|
-| `Repo` | `repo:<owner>/<name>` | the org listing |
-| `Commit` | `commit:<repo>@<sha>` | the merge run; `main` only |
-| `Document` | `doc:<repo>:<path>@<blob>` | `scip` documents |
-| `Symbol` | `sym:<scip symbol string>` | `scip`; exported symbols first |
-| `Package` | `pkg:<purl>` | the SBOM, shared with ASPM |
-| `Advisory` | `adv:<osv id>` | osv-scanner |
-| `Finding` | `finding:<tool>:<rule>:<doc>:<line>` | SARIF from every lane |
-| `LaneRun` | `run:<lane>:<repo>@<sha>` | the lane-metrics record |
-| `CodeIndex` | `index:<repo>@<sha>:<language>` | the store path and hash of each layer, plus `metrics.json` |
+| **Repo** | `repo:<owner>/<name>` | the org listing |
+| **Commit** | `commit:<repo>@<sha>` | the merge run; `main` only |
+| **Document** | `doc:<repo>:<path>@<blob>` | `scip` documents |
+| **Symbol** | `sym:<scip symbol string>` | `scip`; exported symbols first |
+| **Package** | `pkg:<purl>` | the SBOM, shared with ASPM |
+| **Advisory** | `adv:<osv id>` | osv-scanner |
+| **Finding** | `finding:<tool>:<rule>:<doc>:<line>` | SARIF from every lane |
+| **LaneRun** | `run:<lane>:<repo>@<sha>` | the lane-metrics record |
+| **CodeIndex** | `index:<repo>@<sha>:<language>` | the store path and hash of each layer, plus `metrics.json` |
 
 Edges follow the org rule `<label>:<src>:<dst>`: `contains` (Commit→Document),
 `defines` and `references` (Document→Symbol), `implements` (Symbol→Symbol),
