@@ -82,7 +82,7 @@ jobs:
           fi
           # No parent to diff against: say yes, so the floor fails toward scanning.
           if git rev-parse --verify --quiet 'HEAD^1' >/dev/null; then
-            changed="$(git diff --name-only 'HEAD^1' HEAD)"
+            changed="$(git diff --name-only 'HEAD^1' HEAD --)"
           else
             changed="flake.lock"
           fi
