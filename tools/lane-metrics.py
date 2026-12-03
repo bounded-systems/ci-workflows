@@ -1,24 +1,23 @@
 #!/usr/bin/env python3
 # lane-metrics: one JSON record per scan tool per run (PIPELINE.md, "Introspection").
 #
-# usage: lane-metrics.py <lane> <indir> <outdir> <tool>...
+# usage: lane-metrics.py <lane-raw dir>...      (prints one JSON record per line)
 #
-# A lane's tool steps leave the tool's OWN output in <indir> (<tool>.out / .err / .json /
-# .rc / .time / .version; see the workflows). This reads those files and writes
-# <outdir>/<lane>.<tool>.json. It never runs a tool, and it counts only what the tool
-# reported (the one derived number is a file's size on disk), so a count is the tool's:
+# This is the ONLY place a record is derived. A lane uploads raw output as the artifact
+# `lane-raw-<lane>`: each tool's own files (<tool>.out / .err / .json, rc.tsv for the tools run
+# once per target) plus one `<tool>.stamp.json` written by a few lines of shell (lane, tool,
+# tool_version, rc, started_at, ended_at as epoch seconds, repo, sha, stage, trigger, and
+# lane_result, the lane's triage outcome, which tells "downgraded" from "finding"). This reads
+# a downloaded directory of those, offline. It never runs a tool, and it counts only what the
+# tool reported, so a count is the tool's:
 #   files_read  what the tool itself says it read (Semgrep paths.scanned, osv "Scanned N
 #               file", actionlint "Linting N files", zizmor "completed <input>", Trivy
 #               Results). null where the tool reports no list, with the reason beside the
 #               parser. 0 is a real value (a lane that read nothing), never "missing".
-#   bytes_read  the size on disk of exactly those files, or the tool's own byte count
-#               (gitleaks); null when either is unavailable.
+#   bytes_read  only the tool's own byte count (gitleaks); null otherwise, because the files
+#               themselves are not in the artifact.
 # queue_s is always null here: it comes from the Actions API, not from inside the job.
-# Environment: GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_EVENT_NAME (set by Actions);
-# LANE_RESULT (the lane's triage step outcome, to tell "downgraded" from "finding");
-# LANE_REPO and LANE_STAGE override the repo and stage (org-sweep); SCAN_PATH is the
-# Semgrep root. A parser that fails costs that tool's counts, not its record; any other
-# failure exits non-zero, and the lane's step turns that into a warning (never a result).
+# A parser that fails costs that tool's counts, not its record.
 import collections
 import csv
 import glob
@@ -44,13 +43,6 @@ def jd(d, name):
     return None if text is None else json.loads(text)
 
 
-def size(root, paths):
-    try:
-        return sum(os.path.getsize(os.path.join(root, p)) for p in paths)
-    except OSError:
-        return None
-
-
 def count(items):
     return dict(sorted(collections.Counter(items).items()))
 
@@ -70,11 +62,10 @@ def gitleaks(d):
 def semgrep(d):
     j = jd(d, "semgrep.json")
     scanned = (j.get("paths") or {}).get("scanned")
-    root = os.environ.get("SCAN_PATH", ".")
     p = {"version": j.get("version"), "total": len(j["results"]),
          "sev": count(r["extra"]["severity"].lower() for r in j["results"])}
     if scanned is not None:
-        p.update(files=len(scanned), bytes=size(root, scanned),
+        p.update(files=len(scanned),
                  targets=count(os.path.splitext(s)[1] or "(none)" for s in scanned))
     return p
 
@@ -85,11 +76,9 @@ def actionlint(d):
     # the "path:line:col: message [kind]" lines; actionlint gives no severity.
     log = (rd(d, "actionlint.err") or "") + "\n" + (rd(d, "actionlint.out") or "")
     n = re.search(r"Linting (\d+) files", log)
-    paths = set(re.findall(r"Linting (\S+\.ya?ml)", log))
     found = re.findall(r"^\S.*?:\d+:\d+: .* \[[\w-]+\]\s*$", rd(d, "actionlint.out") or "", re.M)
     files = int(n[1]) if n else None
-    return {"files": files, "targets": {"workflows": files} if n else {},
-            "bytes": size(".", paths) if n and len(paths) == files else None, "total": len(found)}
+    return {"files": files, "targets": {"workflows": files} if n else {}, "total": len(found)}
 
 
 def zizmor_inputs(err):
@@ -109,7 +98,7 @@ def zizmor(d):
     done, targets = zizmor_inputs(rd(d, "zizmor.err"))
     out = rd(d, "zizmor.out")
     sev = zizmor_counts(out) or ({k: 0 for k in SEV} if "No findings" in (out or "") else None)
-    return {"files": len(done), "bytes": size(".", done), "targets": targets, "sev": sev,
+    return {"files": len(done), "targets": targets, "sev": sev,
             "total": sum(sev.values()) if sev else None}
 
 
@@ -126,7 +115,7 @@ def osv(d):
     t = re.search(r"known vulnerabilit(?:y|ies) \((\d+) Critical, (\d+) High, (\d+) Medium, "
                   r"(\d+) Low, (\d+) Unknown\)", log)
     sev = dict(zip(("critical", "high", "medium", "low", "unknown"), map(int, t.groups()))) if t else None
-    return {"files": len(seen), "bytes": size(".", [s for s, _ in seen]),
+    return {"files": len(seen),
             "targets": {"sboms": len(seen), "packages": sum(int(n) for _, n in seen)},
             "sev": sev or ({} if "No issues found" in log else None),
             "total": sum(sev.values()) if sev else 0 if "No issues found" in log else None}
@@ -185,8 +174,10 @@ def osv_sweep(d):
     seen = osv_scanned(rd(d, "osv.err") or "")
     j = jd(d, "osv.json") or {}
     # The JSON labels vulnerabilities with CVSS scores, not severities: sev is null.
-    return {"files": len(seen), "bytes": size(".", [s for s, _ in seen]),
-            "targets": {"repos": len(os.listdir(os.path.join(d, "clones"))), "sources": len(seen),
+    # repos.tsv is "<name> <private> <unreadable>" per org repo; the clones themselves are not uploaded.
+    repos = [l.split("\t") for l in (rd(d, "repos.tsv") or "").splitlines() if l]
+    return {"files": len(seen),
+            "targets": {"repos": sum(1 for r in repos if r[-1] == "0"), "sources": len(seen),
                         "packages": sum(int(n) for _, n in seen)},
             "total": sum(len(p.get("vulnerabilities") or []) for r in j.get("results") or []
                          for p in r.get("packages") or [])}
@@ -205,19 +196,17 @@ def gitleaks_sweep(d):
 def zizmor_sweep(d):
     names = [os.path.basename(p)[:-5] for p in sorted(glob.glob(os.path.join(d, "zizmor", "*.json")))]
     zd = os.path.join(d, "zizmor")
-    files = nbytes = 0
+    files = 0
     targets, sev = collections.Counter(), collections.Counter()
     for n in names:
         done, t = zizmor_inputs(rd(zd, n + ".err"))
         files += len(done)
         targets.update(t)
-        b = size(os.path.join(d, "clones", n), done)
-        nbytes = None if b is None or nbytes is None else nbytes + b
         try:  # rc 3 (no inputs) leaves an empty report: nothing audited, nothing found
             sev.update(f["determinations"]["severity"].lower() for f in jd(zd, n + ".json") or [])
         except ValueError:
             pass
-    return {"files": files, "bytes": nbytes, "targets": dict(targets) | {"repos": len(names)},
+    return {"files": files, "targets": dict(targets) | {"repos": len(names)},
             "sev": dict(sev), "total": sum(sev.values())}
 
 
@@ -237,18 +226,16 @@ TOOLS = {
 }
 
 
-def rcs_of(d, name, key):
+def rcs_of(d, st, key):
     if key is not None:
         return tsv_rcs(d, key)
-    text = (rd(d, name + ".rc") or "").strip()
-    return [text] if text else []
+    return [str(st["rc"])] if st.get("rc") not in (None, "") else []
 
 
-def seconds(d, name):
+def seconds(st):
     try:
-        nums = [int(x) for x in rd(d, name + ".time").split()]
-        return nums[1] - nums[0] if len(nums) == 2 else nums[0]
-    except (AttributeError, ValueError, IndexError):
+        return int(st["ended_at"]) - int(st["started_at"])
+    except (KeyError, TypeError, ValueError):
         return None
 
 
@@ -262,29 +249,25 @@ def outcome(rcs, clean, finding, p, lane_result):
     return "clean"
 
 
-def record(lane, d, name):
+def record(d, st):
+    name = st["tool"]
     parser, tool, key, clean, finding = TOOLS[name]
-    rcs = rcs_of(d, name, key)
+    rcs = rcs_of(d, st, key)
     na = rcs == ["na"]
     try:
         p = {} if na else parser(d)
     except Exception as e:  # a parse failure costs the counts, never the record
         print(f"::warning::lane-metrics: {name}: {type(e).__name__}: {e}", file=sys.stderr)
         p = {}
-    ver = (rd(d, name + ".version") or "").strip() or None
-    done = outcome(rcs, clean, finding, p, os.environ.get("LANE_RESULT"))
+    done = outcome(rcs, clean, finding, p, st.get("lane_result"))
     if done == "tool-failure":
         p = {}  # a tool that did not finish measured nothing: null, not a partial count
     return {
-        "lane": lane, "tool": tool, "tool_version": p.get("version") or ver,
-        "repo": os.environ.get("LANE_REPO") or os.environ.get("GITHUB_REPOSITORY"),
-        "sha": os.environ.get("GITHUB_SHA"),
-        "stage": os.environ.get("LANE_STAGE") or {
-            "pull_request": "pr", "pull_request_target": "pr", "merge_group": "pr",
-            "push": "merge", "schedule": "scheduled"}.get(os.environ.get("GITHUB_EVENT_NAME", "")),
-        "trigger": os.environ.get("GITHUB_EVENT_NAME"),
+        "lane": st["lane"], "tool": tool, "tool_version": p.get("version") or st.get("tool_version"),
+        "repo": st.get("repo"), "sha": st.get("sha"), "stage": st.get("stage"),
+        "trigger": st.get("trigger"),
         "queue_s": None,
-        "duration_s": seconds(d, name),
+        "duration_s": seconds(st),
         "files_read": 0 if na else p.get("files"),
         "bytes_read": 0 if na else p.get("bytes"),
         "targets": p.get("targets") or {},
@@ -294,19 +277,23 @@ def record(lane, d, name):
     }
 
 
+def records(d):
+    """The records of one lane-raw directory, one per <tool>.stamp.json (sorted by tool)."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(d, "*.stamp.json"))):
+        st = jd(d, os.path.basename(path))
+        if st.get("tool") in TOOLS:
+            out.append(record(d, st))
+    return out
+
+
 def main(argv):
-    if len(argv) < 5:
-        print("usage: lane-metrics.py <lane> <indir> <outdir> <tool>...", file=sys.stderr)
+    if len(argv) < 2:
+        print("usage: lane-metrics.py <lane-raw dir>...", file=sys.stderr)
         return 2
-    lane, indir, outdir, tools = argv[1], argv[2], argv[3], argv[4:]
-    os.makedirs(outdir, exist_ok=True)
-    for name in tools:
-        rec = record(lane, indir, name)
-        with open(os.path.join(outdir, f"{lane}.{rec['tool']}.json"), "w") as f:
-            json.dump(rec, f, indent=2)
-            f.write("\n")
-        print(f"lane-metrics: {lane}/{rec['tool']}: {rec['outcome']}, files_read={rec['files_read']}, "
-              f"findings={rec['findings']['total']}, duration_s={rec['duration_s']}")
+    for d in argv[1:]:
+        for rec in records(d):
+            print(json.dumps(rec, sort_keys=True))
     return 0
 
 

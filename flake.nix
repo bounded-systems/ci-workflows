@@ -59,6 +59,14 @@
           touch $out
         '';
 
+        # Mirrors self-test's lane-metrics step: the record shape, the parsers, the embedded copies
+        # of tools/lane-metrics.py, and that the record steps never decide a lane's result.
+        lane-metrics = pkgs.runCommand "lane-metrics" { } ''
+          cd ${self}
+          ${pkgs.python3}/bin/python3 test/test_lane_metrics.py
+          touch $out
+        '';
+
         # Mirrors self-test's `env-check-digest` job. Separate derivation because it
         # guards a different lane: a red here means env-check-drift would misfire on
         # every ADOPTING repo (their correctly-vendored copies measured against a stale

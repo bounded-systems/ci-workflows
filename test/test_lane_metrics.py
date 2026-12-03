@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-# Posture of the lane-metrics record (PIPELINE.md, "Introspection"): tools/lane-metrics.py
-# and the steps in each scan lane that call it.
+# The lane-metrics record (PIPELINE.md, "Introspection"): tools/lane-metrics.py, the only place a
+# record is derived, and the stamp + upload steps in each scan lane that feed it.
 #
 # Properties pinned:
 #   - every outcome (clean, finding, downgraded, n/a, tool-failure) produces a record, and
 #     every record carries exactly the spec's fields;
 #   - a run that read 0 files is recorded as 0, never as missing; a number the tool does not
 #     report is null (and only that), and a tool that did not finish nulls its counts;
-#   - counts come from the tool's own output (the fixtures below are real tool output);
-#   - the embedded copy of the script in each lane is byte-identical to tools/lane-metrics.py
-#     (a reusable workflow's steps run in the caller's checkout, so tools/ is not on disk there);
-#   - writing the record never changes a lane's result: the steps run `if: always()`, are
-#     `continue-on-error`, exit 0 under `bash -e` even when the script fails, and the tool
-#     steps still exit 0 and record the same exit codes they did before.
+#   - counts come from the tool's own output (stored raw fixtures are real lane-raw artifacts);
+#   - no workflow derives anything: a lane's stamp step is shell, there is no python in it, and
+#     it uploads `lane-raw-<lane>`;
+#   - stamping never changes a lane's result: the steps run `if: always()`, exit 0 under
+#     `bash -e` even when they cannot write, and the tool steps still exit 0 and keep the same
+#     exit codes they did before.
 import importlib.util
 import json
 import os
@@ -66,22 +66,21 @@ def write(d, files):
 
 
 def make_record(tool, files, lane_result=None, env=None, root=None):
+    """Write `files` (plus a stamp built the way the lanes' shell builds it) and derive the record."""
+    env = {"GITHUB_REPOSITORY": "o/r", "GITHUB_SHA": "abc", "GITHUB_EVENT_NAME": "pull_request", **(env or {})}
+    times = (files.get(tool + ".time") or "").split()
+    ev = env["GITHUB_EVENT_NAME"]
+    stamp = {"lane": "lane", "tool": tool, "tool_version": (files.get(tool + ".version") or "").strip() or None,
+             "rc": (files.get(tool + ".rc") or "").strip() or None,
+             "started_at": int(times[0]) if len(times) == 2 else None,
+             "ended_at": int(times[1]) if len(times) == 2 else None,
+             "repo": env.get("LANE_REPO", env["GITHUB_REPOSITORY"]), "sha": env["GITHUB_SHA"],
+             "stage": env.get("LANE_STAGE") or {"pull_request": "pr", "push": "merge",
+                                                 "schedule": "scheduled"}.get(ev),
+             "trigger": ev, "lane_result": lane_result}
     with tempfile.TemporaryDirectory() as td:
         write(td, files)
-        old = dict(os.environ)
-        os.environ.update({"GITHUB_REPOSITORY": "o/r", "GITHUB_SHA": "abc", "GITHUB_EVENT_NAME": "pull_request",
-                           **(env or {})})
-        os.environ.pop("LANE_RESULT", None)
-        if lane_result:
-            os.environ["LANE_RESULT"] = lane_result
-        cwd = os.getcwd()
-        try:
-            os.chdir(root or td)
-            return lm.record("lane", td, tool)
-        finally:
-            os.chdir(cwd)
-            os.environ.clear()
-            os.environ.update(old)
+        return lm.record(td, stamp)
 
 
 class Shape(unittest.TestCase):
@@ -125,7 +124,6 @@ class Shape(unittest.TestCase):
 
     def test_duration_from_timestamps(self):
         self.assertEqual(make_record("gitleaks", {"gitleaks.rc": "0", "gitleaks.time": "100 107\n"})["duration_s"], 7)
-        self.assertEqual(make_record("gitleaks", {"gitleaks.rc": "0", "gitleaks.time": "12\n"})["duration_s"], 12)
         self.assertIsNone(make_record("gitleaks", {"gitleaks.rc": "0"})["duration_s"])
 
     def test_version_from_the_pin_file_or_the_tool(self):
@@ -139,7 +137,7 @@ class ZeroIsNotMissing(unittest.TestCase):
     def test_zero_files_read_is_recorded_as_zero(self):
         empty = dict(SEMGREP, results=[], paths={"scanned": [], "skipped": []})
         rec = make_record("semgrep", {"semgrep.rc": "0", "semgrep.json": empty})
-        self.assertEqual((rec["files_read"], rec["bytes_read"], rec["outcome"]), (0, 0, "clean"))
+        self.assertEqual((rec["files_read"], rec["bytes_read"], rec["outcome"]), (0, None, "clean"))
         self.assertEqual(rec["findings"], {"total": 0, "by_severity": {}})
         rec = make_record("osv", {"osv.rc": "0", "osv.out": "No package sources found, --help for usage\n"})
         self.assertEqual((rec["files_read"], rec["outcome"]), (0, "clean"))
@@ -173,27 +171,21 @@ class Parsers(unittest.TestCase):
                          (679976, {"commits": 81}, {"total": 2, "by_severity": None}))
 
     def test_semgrep(self):
-        with tempfile.TemporaryDirectory() as src:
-            write(src, {"a.py": "xx", "b.py": "yyy", "web/c.js": "z"})
-            rec = make_record("semgrep", {"semgrep.rc": "1", "semgrep.json": SEMGREP}, env={"SCAN_PATH": src})
-        self.assertEqual((rec["files_read"], rec["bytes_read"], rec["outcome"]), (3, 6, "finding"))
+        rec = make_record("semgrep", {"semgrep.rc": "1", "semgrep.json": SEMGREP})
+        self.assertEqual((rec["files_read"], rec["bytes_read"], rec["outcome"]), (3, None, "finding"))
         self.assertEqual(rec["targets"], {".js": 1, ".py": 2})
         self.assertEqual(rec["findings"], {"total": 3, "by_severity": {"error": 2, "warning": 1}})
 
     def test_zizmor(self):
-        with tempfile.TemporaryDirectory() as src:
-            write(src, {".github/dependabot.yml": "1", ".github/workflows/a.yml": "22", ".github/workflows/b.yml": "333"})
-            rec = make_record("zizmor", {"zizmor.rc": "14", "zizmor.out": ZIZMOR_OUT, "zizmor.err": ZIZMOR_ERR}, root=src)
-        self.assertEqual((rec["files_read"], rec["bytes_read"]), (3, 6))
+        rec = make_record("zizmor", {"zizmor.rc": "14", "zizmor.out": ZIZMOR_OUT, "zizmor.err": ZIZMOR_ERR})
+        self.assertEqual((rec["files_read"], rec["bytes_read"]), (3, None))
         self.assertEqual(rec["targets"], {"dependabot": 1, "workflows": 2})
         self.assertEqual(rec["findings"], {"total": 4, "by_severity": {"informational": 0, "low": 0, "medium": 1, "high": 3}})
 
     def test_actionlint(self):
-        with tempfile.TemporaryDirectory() as src:
-            write(src, {".github/workflows/a.yml": "1", ".github/workflows/b.yml": "22"})
-            rec = make_record("actionlint", {"actionlint.rc": "1", "actionlint.err": ACTIONLINT_ERR,
-                                             "actionlint.out": ACTIONLINT_OUT}, root=src)
-        self.assertEqual((rec["files_read"], rec["bytes_read"], rec["targets"]), (2, 3, {"workflows": 2}))
+        rec = make_record("actionlint", {"actionlint.rc": "1", "actionlint.err": ACTIONLINT_ERR,
+                                         "actionlint.out": ACTIONLINT_OUT})
+        self.assertEqual((rec["files_read"], rec["bytes_read"], rec["targets"]), (2, None, {"workflows": 2}))
         self.assertEqual(rec["findings"], {"total": 1, "by_severity": None})
 
     def test_osv(self):
@@ -233,29 +225,52 @@ class Parsers(unittest.TestCase):
         self.assertEqual((clean["outcome"], clean["findings"]["total"]), ("clean", 0))
 
     def test_org_sweep(self):
-        with tempfile.TemporaryDirectory() as td:
-            write(td, {"clones/a/x": "", "clones/b/x": "", "clones/c/x": "",
-                       "osv.err": "Scanned %s/clones/a/package-lock.json file and found 3 packages\n" % td,
-                       "osv.json": {"results": [{"packages": [{"vulnerabilities": [{}, {}]}]}]},
-                       "rc.tsv": "osv\tall\t1\ngitleaks\ta\t2\ngitleaks\tb\t0\nzizmor\ta\t14\nzizmor\tb\t3\n",
-                       "gitleaks/a.json": [{"RuleID": "k"}], "gitleaks/b.json": [],
-                       "gitleaks/a.err": GITLEAKS_ERR, "gitleaks/b.err": GITLEAKS_ERR,
-                       "zizmor/a.json": [{"determinations": {"severity": "High"}}], "zizmor/b.json": "",
-                       "zizmor/a.err": ZIZMOR_ERR, "zizmor/b.err": " INFO zizmor: v1\n"})
-            (pathlib.Path(td) / "clones/a/package-lock.json").write_text("{}")
-            old = os.getcwd()
-            os.chdir(td)
-            try:
-                osv, gl, zz = (lm.record("org-sweep", td, t) for t in ("osv-sweep", "gitleaks-sweep", "zizmor-sweep"))
-            finally:
-                os.chdir(old)
+        files = {"repos.tsv": "a\t0\t0\nb\t0\t0\nc\t1\t1\n",
+                 "osv.err": "Scanned /w/clones/a/package-lock.json file and found 3 packages\n",
+                 "osv.json": {"results": [{"packages": [{"vulnerabilities": [{}, {}]}]}]},
+                 "rc.tsv": "osv\tall\t1\ngitleaks\ta\t2\ngitleaks\tb\t0\nzizmor\ta\t14\nzizmor\tb\t3\n",
+                 "gitleaks/a.json": [{"RuleID": "k"}], "gitleaks/b.json": [],
+                 "gitleaks/a.err": GITLEAKS_ERR, "gitleaks/b.err": GITLEAKS_ERR,
+                 "zizmor/a.json": [{"determinations": {"severity": "High"}}], "zizmor/b.json": "",
+                 "zizmor/a.err": ZIZMOR_ERR, "zizmor/b.err": " INFO zizmor: v1\n"}
+        osv, gl, zz = (make_record(t, files) for t in ("osv-sweep", "gitleaks-sweep", "zizmor-sweep"))
         self.assertEqual((osv["files_read"], osv["bytes_read"], osv["findings"]["total"], osv["outcome"]),
-                         (1, 2, 2, "finding"))
-        self.assertEqual(osv["targets"], {"repos": 3, "sources": 1, "packages": 3})
+                         (1, None, 2, "finding"))
+        self.assertEqual(osv["targets"], {"repos": 2, "sources": 1, "packages": 3})
         self.assertEqual((gl["files_read"], gl["bytes_read"], gl["findings"]["total"], gl["targets"]),
                          (None, 2 * 679976, 1, {"repos": 2}))
         self.assertEqual((zz["files_read"], zz["findings"], zz["outcome"]),
                          (3, {"total": 1, "by_severity": {"high": 1}}, "finding"))
+
+
+class RawDirectories(unittest.TestCase):
+    """records() over a whole lane-raw directory, the way a downloaded artifact looks."""
+
+    def test_one_record_per_stamp_and_all_through_the_cli(self):
+        with tempfile.TemporaryDirectory() as td:
+            write(td, {"gitleaks.json": "[]", "gitleaks.err": GITLEAKS_ERR, "gitleaks.stamp.json": {
+                "lane": "code-scan", "tool": "gitleaks", "tool_version": "8.30.1", "rc": "0", "started_at": 10,
+                "ended_at": 12, "repo": "o/r", "sha": "abc", "stage": "pr", "trigger": "pull_request",
+                "lane_result": "success"}})
+            (pathlib.Path(td) / "notes.txt").write_text("ignored")
+            recs = lm.records(td)
+            self.assertEqual([(r["lane"], r["tool"], r["duration_s"], r["outcome"]) for r in recs],
+                             [("code-scan", "gitleaks", 2, "clean")])
+            out = subprocess.run([sys.executable, str(TOOL), td], capture_output=True, text=True)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertEqual([json.loads(l) for l in out.stdout.splitlines()], recs)
+
+    def test_stored_real_artifacts(self):
+        # test/fixtures/lane-raw/<lane>/ are trimmed lane-raw artifacts from real runs.
+        base = ROOT / "test" / "fixtures" / "lane-raw"
+        for d in sorted(base.iterdir()):
+            recs = lm.records(str(d))
+            self.assertTrue(recs, d.name)
+            for rec in recs:
+                self.assertEqual(set(rec), FIELDS, d.name)
+                self.assertEqual(rec["lane"], d.name)
+                self.assertNotEqual(rec["outcome"], "tool-failure", f"{d.name}/{rec['tool']}")
+                self.assertIsNotNone(rec["duration_s"])
 
 
 def step_block(workflow, name):
@@ -276,7 +291,7 @@ def run_of(block):
     return "\n".join(l[base:] if len(l) > base else "" for l in block[at + 1:]) + "\n"
 
 
-# lane -> (workflow, step to follow, tools, indir, extra env the step needs)
+# lane -> (workflow, step to follow, tools, raw dir)
 LANES = {
     "code-scan": ("code-scan.yml", "Triage results", "gitleaks semgrep zizmor actionlint", "lane-raw"),
     "sbom-scan": ("sbom-scan.yml", "Scan SBOM(s) for known vulnerabilities", "osv", "lane-raw"),
@@ -284,7 +299,9 @@ LANES = {
     "nix-scan": ("nix-scan.yml", "Triage results", "vulnxscan", "nix-scan"),
     "org-sweep": ("org-sweep.yml", "Triage results", "osv-sweep gitleaks-sweep zizmor-sweep", "org-sweep"),
 }
-METRICS_STEP, UPLOAD_STEP = "Write lane-metrics records", "Upload lane-metrics"
+STAMP_STEP, UPLOAD_STEP = "Stamp lane-raw", "Upload lane-raw"
+STAMP_FIELDS = {"lane", "tool", "tool_version", "rc", "started_at", "ended_at", "repo", "sha", "stage", "trigger",
+                "lane_result"}
 
 
 def run_bash_e(script, env, cwd=None, path_prefix=None):
@@ -294,92 +311,82 @@ def run_bash_e(script, env, cwd=None, path_prefix=None):
         # Hand the steps this interpreter as `python3`: a nix build sandbox has none on PATH.
         py = pathlib.Path(sys.executable).parent
         path = f"{py}:{os.environ.get('PATH', '/usr/bin:/bin')}"
+        if path_prefix:
+            path = f"{path_prefix}:{path}"
         return subprocess.run(["bash", "-e", str(step)], capture_output=True, text=True, cwd=cwd,
-                              env={"PATH": f"{path_prefix}:{path}" if path_prefix else path, **env})
+                              env={"PATH": path, **env})
+
+
+def step_env_of(block):
+    """The `env:` mapping of a step, with ${{ }} expressions resolved to a stand-in value."""
+    out, on = {}, False
+    for l in block:
+        if l.strip() == "env:":
+            on = True
+        elif on and l.startswith("          ") and ":" in l:
+            k, v = l.strip().split(":", 1)
+            out[k] = v.strip()
+        elif on:
+            break
+    return out
 
 
 class LaneWorkflows(unittest.TestCase):
-    def test_each_lane_writes_and_uploads_the_record_without_gating(self):
+    def test_each_lane_stamps_and_uploads_raw_without_deriving_or_gating(self):
         for lane, (wf, after, tools, _) in LANES.items():
             names = step_names(wf)
-            self.assertEqual(names[-2:], [METRICS_STEP, UPLOAD_STEP], f"{lane}: record steps come last")
-            self.assertLess(names.index(after), names.index(METRICS_STEP), lane)
-            for step in (METRICS_STEP, UPLOAD_STEP):
+            self.assertEqual(names[-2:], [STAMP_STEP, UPLOAD_STEP], f"{lane}: raw steps come last")
+            self.assertLess(names.index(after), names.index(STAMP_STEP), lane)
+            for step in (STAMP_STEP, UPLOAD_STEP):
                 block = "\n".join(step_block(wf, step))
                 self.assertIn("if: ${{ always() }}", block, f"{lane}: {step} must run after a failure")
-                if lane == "org-sweep":  # its posture test forbids the key; the script itself exits 0
+                if lane == "org-sweep":  # its posture test forbids the key; the stamp step itself exits 0
                     self.assertNotIn("continue-on-error", block)
                 else:
                     self.assertIn("continue-on-error: true", block, f"{lane}: {step} must not decide the job")
             up = "\n".join(step_block(wf, UPLOAD_STEP))
             self.assertIn(UPLOAD_SHA, up)
-            self.assertIn(f"name: lane-metrics-{lane}", up)
-            run = run_of(step_block(wf, METRICS_STEP))
-            self.assertIn(f"python3 - {lane} ", run)
-            for t in tools.split():
-                self.assertIn(t, run.split("<<'PY'")[0], f"{lane}: {t}")
+            self.assertIn(f"name: lane-raw-{lane}", up)
+            env = step_env_of(step_block(wf, STAMP_STEP))
+            self.assertEqual((env["LANE"], env["TOOLS"]), (lane, tools))
+            # Nothing is derived in a workflow: no python, no script, no tool re-run.
+            text = (WORKFLOWS / wf).read_text()
+            self.assertNotIn("lane-metrics.py", "\n".join(l for l in text.split("\n") if not l.lstrip().startswith("#")))
+            self.assertNotIn("python3", "\n".join(step_block(wf, STAMP_STEP)))
 
-    def test_embedded_script_matches_tools_file(self):
-        want = TOOL.read_text()
-        for lane, (wf, *_rest) in LANES.items():
-            run = run_of(step_block(wf, METRICS_STEP))
-            body = run.split("<<'PY'", 1)[1].split("\n", 1)[1]
-            body = body[:body.index("\nPY\n") + 1]
-            self.assertEqual(body, want, f"{lane}: embedded copy drifted from tools/lane-metrics.py")
-
-    def step_env(self, td, lane):
-        return {"RUNNER_TEMP": td, "OUT": f"{td}/org-sweep", "GITHUB_REPOSITORY": "o/r", "GITHUB_SHA": "abc",
-                "GITHUB_EVENT_NAME": "pull_request", "LANE_RESULT": "success"}
-
-    def seed(self, td, lane):
-        indir = pathlib.Path(td) / LANES[lane][3]
-        files = {
-            "code-scan": {"gitleaks.rc": "0", "gitleaks.json": "[]", "gitleaks.err": GITLEAKS_ERR,
-                          "semgrep.rc": "1", "semgrep.json": SEMGREP,
-                          "zizmor.rc": "na", "actionlint.rc": "0", "actionlint.err": ACTIONLINT_ERR},
-            "sbom-scan": {"osv.rc": "1", "osv.out": OSV_FINDING},
-            "iac-scan": {"rc.tsv": "trivy\t1\t.\t0\ntflint\t1\t.\t0\n", "trivy-1.json": {"Results": []},
-                         "tflint-1.json": {"issues": [], "errors": []}},
-            "nix-scan": {"vulnxscan.rc": "0", "vulns.csv": "vuln_id,severity,whitelist\n", "sbom.cdx.json": {}},
-            "org-sweep": {"osv.err": "", "osv.json": {}, "rc.tsv": "osv\tall\t0\n", "clones/a/x": "",
-                          "gitleaks/a.json": [], "zizmor/a.json": []},
-        }[lane]
-        if lane == "org-sweep":
-            files.update({"rc.tsv": "osv\tall\t0\ngitleaks\ta\t0\nzizmor\ta\t0\n"})
-        write(indir, files)
-
-    def test_step_writes_a_record_per_tool(self):
-        for lane, (wf, _, tools, _) in LANES.items():
+    def test_stamp_step_writes_a_stamp_per_tool(self):
+        for lane, (wf, _, tools, raw) in LANES.items():
             with tempfile.TemporaryDirectory() as td:
-                self.seed(td, lane)
-                proc = run_bash_e(run_of(step_block(wf, METRICS_STEP)), self.step_env(td, lane), cwd=td)
+                rawdir = pathlib.Path(td) / raw
+                write(rawdir, {f"{t}.rc": "2\n" for t in tools.split()} |
+                      {f"{t}.time": "100 107\n" for t in tools.split()} | {f"{tools.split()[0]}.version": "9.9\n"})
+                env = {k: v.replace("${{ runner.temp }}", td).replace("${{ env.ORG }}", "org")
+                       for k, v in step_env_of(step_block(wf, STAMP_STEP)).items()}
+                env = {k: ("success" if v.startswith("${{") else v) for k, v in env.items()}
+                env.update({"GITHUB_EVENT_NAME": "pull_request", "GITHUB_SHA": "abc", "GITHUB_REPOSITORY": "o/r"})
+                proc = run_bash_e(run_of(step_block(wf, STAMP_STEP)), env, cwd=td)
                 self.assertEqual(proc.returncode, 0, f"{lane}: {proc.stderr}")
-                outdir = pathlib.Path(td) / ("org-sweep/lane-metrics" if lane == "org-sweep" else "lane-metrics")
-                records = [json.loads(p.read_text()) for p in sorted(outdir.glob(f"{lane}.*.json"))]
-                self.assertEqual(len(records), len(tools.split()), f"{lane}: {sorted(outdir.iterdir())}")
-                for rec in records:
-                    self.assertEqual(set(rec), FIELDS)
-                    self.assertEqual(rec["lane"], lane)
+                for t in tools.split():
+                    st = json.loads((rawdir / f"{t}.stamp.json").read_text())
+                    self.assertEqual(set(st), STAMP_FIELDS, lane)
+                    self.assertEqual((st["lane"], st["tool"], st["rc"], st["started_at"], st["ended_at"]),
+                                     (lane, t, "2", 100, 107), lane)
+                    self.assertEqual(st["trigger"], "pull_request")
+                    self.assertEqual(st["stage"], "scheduled" if lane == "org-sweep" else "pr")
+                    self.assertEqual(st["repo"], "org" if lane == "org-sweep" else "o/r")
+                first = json.loads((rawdir / f"{tools.split()[0]}.stamp.json").read_text())
+                self.assertEqual(first["tool_version"], "9.9")
 
-    def test_a_failing_metrics_step_does_not_fail_the_lane(self):
-        for lane, (wf, *_rest) in LANES.items():
-            for breakage in ("outdir-is-a-file", "no-python"):
-                with tempfile.TemporaryDirectory() as td:
-                    self.seed(td, lane)
-                    env, prefix = self.step_env(td, lane), None
-                    outdir = pathlib.Path(td) / ("org-sweep/lane-metrics" if lane == "org-sweep" else "lane-metrics")
-                    if breakage == "outdir-is-a-file":
-                        outdir.parent.mkdir(parents=True, exist_ok=True)
-                        outdir.write_text("not a directory")
-                    else:
-                        bad = pathlib.Path(td) / "bin"
-                        bad.mkdir()
-                        (bad / "python3").write_text("#!/bin/sh\nexit 3\n")
-                        (bad / "python3").chmod(0o755)
-                        prefix = str(bad)
-                    proc = run_bash_e(run_of(step_block(wf, METRICS_STEP)), env, cwd=td, path_prefix=prefix)
-                    self.assertEqual(proc.returncode, 0, f"{lane}/{breakage}: must exit 0\n{proc.stderr}")
-                    self.assertIn("::warning::lane-metrics", proc.stdout, f"{lane}/{breakage}")
+    def test_a_failing_stamp_step_does_not_fail_the_lane(self):
+        for lane, (wf, _, tools, raw) in LANES.items():
+            with tempfile.TemporaryDirectory() as td:
+                env = {k: v.replace("${{ runner.temp }}", td + "/missing-dir") for k, v in
+                       step_env_of(step_block(wf, STAMP_STEP)).items()}
+                env = {k: ("" if v.startswith("${{") else v) for k, v in env.items()}
+                env.update({"GITHUB_EVENT_NAME": "push", "GITHUB_SHA": "abc", "GITHUB_REPOSITORY": "o/r"})
+                proc = run_bash_e(run_of(step_block(wf, STAMP_STEP)), env, cwd=td)
+                self.assertEqual(proc.returncode, 0, f"{lane}: must exit 0\n{proc.stderr}")
+                self.assertIn("::warning::lane-raw", proc.stdout, lane)
 
     def test_tool_steps_still_record_their_exit_codes_and_exit_zero(self):
         # name, workflow, stub tool, stub script, expected rc, raw files that must exist
