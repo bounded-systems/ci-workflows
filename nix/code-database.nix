@@ -97,6 +97,14 @@ let
       grammars = [
         { dir = "tree-sitter-go"; src = tsg.tree-sitter-go.src; libs.go = tsg.tree-sitter-go; }
       ];
+      # scip: a SCIP indexer, where nixpkgs has one. Only scip-go is packaged
+      # (scip-typescript and scip-python are not in nixpkgs, and are not vendored here).
+      scip = {
+        name = "scip-go";
+        version = pkgs.scip-go.version;
+        inputs = [ pkgs.scip-go pkgs.go ];
+        cmd = "scip-go -o \"$out/scip/index.scip\"";
+      };
     };
   };
 
@@ -227,16 +235,43 @@ let
     };
 
   # ---------------------------------------------------------------------------------
+  # scip: symbol-level index (definitions, references) from the language's SCIP indexer.
+  # null where nixpkgs has none.
+  scipIndex =
+    { src, language, name ? "scip-index" }:
+    let
+      lang = langOf language;
+    in
+    if !(lang ? scip) then null else
+    stdenv.mkDerivation {
+      name = "${name}-${language}";
+      nativeBuildInputs = [ pkgs.scip pkgs.jq ] ++ lang.scip.inputs;
+      buildCommand = ''
+        export HOME="$TMPDIR/home"; mkdir -p "$HOME"
+        export GOCACHE="$TMPDIR/gocache" GOPATH="$TMPDIR/gopath" GOFLAGS="-buildvcs=false" GOTOOLCHAIN=local
+        cp -r --no-preserve=mode,ownership ${src} "$TMPDIR/source"
+        cd "$TMPDIR/source"
+        mkdir -p "$out/scip"
+        ${lang.scip.cmd}
+        scip print --json "$out/scip/index.scip" > "$TMPDIR/scip.json"
+        jq '{tool:.metadata.toolInfo.name, version:.metadata.toolInfo.version, documents:(.documents|length),
+             occurrences:([.documents[].occurrences|length]|add)}' "$TMPDIR/scip.json" > "$out/scip-meta.json"
+        cat "$out/scip-meta.json"
+      '';
+    };
+
+  # ---------------------------------------------------------------------------------
   codeDatabase =
     args@{ src, language, buildCommand ? null, ... }:
     let
       db = codeqlDb args;
       syntax = syntaxTrees { inherit src language; };
+      scip = scipIndex { inherit src language; };
     in
     stdenv.mkDerivation {
       name = "code-database-${language}";
       nativeBuildInputs = [ pkgs.jq ];
-      passthru = { inherit language db syntax; };
+      passthru = { inherit language db syntax scip; };
       buildCommand = ''
         mkdir -p "$out"
         ln -s ${db}/codeql-db "$out/codeql-db"
@@ -244,7 +279,9 @@ let
         ln -s ${syntax}/cst "$out/cst"
         # meta.json: the lane-metrics feed (PIPELINE.md "Introspection"). `ast.parser` and
         # `ast.version` say which parser produced `ast`.
-        jq -s '.[0] + {ast: .[1].ast, cst: .[1].cst}' ${db}/db-meta.json ${syntax}/syntax-meta.json > "$out/meta.json"
+        ${lib.optionalString (scip != null) ''ln -s ${scip}/scip "$out/scip"''}
+        jq -s '.[0] + {ast: .[1].ast, cst: .[1].cst, scip: .[2]}' ${db}/db-meta.json ${syntax}/syntax-meta.json \
+          ${if scip != null then "${scip}/scip-meta.json" else pkgs.writeText "no-scip.json" (builtins.toJSON { tool = null; reason = "no SCIP indexer for this language in nixpkgs"; })} > "$out/meta.json"
         ln -s meta.json "$out/metrics.json"
       '';
     };
@@ -310,5 +347,5 @@ let
     };
 in
 {
-  inherit codeql codeqlDb syntaxTrees codeDatabase codeqlPack codeqlAnalyze languages;
+  inherit codeql codeqlDb syntaxTrees scipIndex codeDatabase codeqlPack codeqlAnalyze languages;
 }

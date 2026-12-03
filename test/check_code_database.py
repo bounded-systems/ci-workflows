@@ -2,7 +2,8 @@
 """Assertions over code-database outputs, run inside flake-check derivations.
 
   check_code_database.py syntax SYNTAX_DIR LANGUAGE MIN_FILES AST_PARSER
-  check_code_database.py db     CODE_DATABASE_DIR LANGUAGE MIN_FILES
+  check_code_database.py db     CODE_DATABASE_DIR LANGUAGE MIN_FILES [SCIP_TOOL]
+  check_code_database.py scip   SCIP_DIR TOOL
   check_code_database.py sarif  RESULTS.sarif RULE_ID FILE_SUBSTRING...
 
 Each fails (exit 1) with the reason, never passes on empty input: a database with 0
@@ -50,7 +51,7 @@ def check_syntax(d, language, min_files, ast_parser):
         meta["ast"]["files"]))
 
 
-def check_db(d, language, min_files):
+def check_db(d, language, min_files, scip_tool=None):
     meta = load(os.path.join(d, "meta.json"))
     if meta["language"] != language:
         fail("language %r != %r" % (meta["language"], language))
@@ -58,9 +59,16 @@ def check_db(d, language, min_files):
         fail("CodeQL extracted %d files, want >= %d" % (meta["files_extracted"], min_files))
     if not os.path.isfile(os.path.join(d, "codeql-db", "codeql-database.yml")):
         fail("no finalized database")
-    for k in ("codeql_version", "source_sha256", "extraction_seconds", "db_bytes", "ast", "cst"):
+    for k in ("codeql_version", "source_sha256", "extraction_seconds", "db_bytes", "ast", "cst", "scip"):
         if k not in meta:
             fail("meta.json lacks %s" % k)
+    if scip_tool is not None:
+        if meta["scip"].get("tool") != scip_tool or not meta["scip"].get("documents"):
+            fail("scip layer %r, want tool %s with documents" % (meta["scip"], scip_tool))
+        if not os.path.isfile(os.path.join(d, "scip", "index.scip")):
+            fail("no scip/index.scip")
+    elif meta["scip"].get("tool") is not None:
+        fail("unexpected scip layer: %r" % meta["scip"])
     print("ok:", json.dumps(meta, sort_keys=True))
 
 
@@ -91,7 +99,14 @@ def main():
     if mode == "syntax":
         check_syntax(a[0], a[1], int(a[2]), a[3])
     elif mode == "db":
-        check_db(a[0], a[1], int(a[2]))
+        check_db(a[0], a[1], int(a[2]), a[3] if len(a) > 3 else None)
+    elif mode == "scip":
+        meta = load(os.path.join(a[0], "scip-meta.json"))
+        if meta["tool"] != a[1] or not meta["version"] or not meta["documents"] or not meta["occurrences"]:
+            fail("scip layer %r, want tool %s with documents and occurrences" % (meta, a[1]))
+        if not os.path.isfile(os.path.join(a[0], "scip", "index.scip")):
+            fail("no scip/index.scip")
+        print("ok:", json.dumps(meta, sort_keys=True))
     elif mode == "sarif":
         check_sarif(a[0], a[1], *a[2:])
     else:

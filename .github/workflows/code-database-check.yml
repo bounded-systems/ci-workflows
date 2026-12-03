@@ -40,6 +40,7 @@ jobs:
           - code-database-syntax-ts
           - code-database-syntax-py
           - code-database-syntax-go
+          - code-database-scip-go
           - code-database-db-ts
           - code-database-db-py
           - code-database-db-go
