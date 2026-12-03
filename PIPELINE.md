@@ -460,10 +460,10 @@ Python, Rust) and writes lane-metrics records:
 | **Fraunhofer AISEC CPG** | same question; Java/Kotlin library and a Neo4j export | as above, at lower cost than Joern |
 | **Semgrep generic AST to GASTM** | Semgrep's generic AST (open source, in semgrep-core) already is a generic AST for ~30 languages; export it into an OMG GASTM-shaped schema | the export keeps enough to rebuild a native tree's structure for 3 languages |
 | **Patterns over GASTM** | the opposite: Semgrep-style patterns (metavariables, `...`) matched against the GASTM trees; a second matcher is acceptable (Bobby, 2026-12-03) | one pattern matches the same construct in several languages where Semgrep needs a rule per language |
-| **SCIP everything** | all symbols, not only exported ones | rows, load and query time stay in budget |
-| **Kythe** | cross-references through compiler extractors | it resolves references SCIP leaves unresolved |
-| **Glean** | Meta's fact store and Angle queries beside facto | a query facto cannot express |
-| **srcML** | XML trees for C, C++, C#, Java | a repo in those languages appears |
+| **SCIP everything** | all symbols, not only exported ones | rows, load and query time stay in budget. **Result (run 47044483435, 2026-12-03):** the three indexers emit every symbol by default, and the three subjects come to 45,037 loadable rows (synoptic 6,466 in 1.6 s and 1.0 MB; ci-workflows 3,058 in 3.4 s and 0.6 MB; toolpath 35,513 in 94 s and 13.3 MB, of which 45,784 of 145,725 occurrences are document-local and never loaded); the test is not met yet, because no budget is written down and load and query time cannot be measured until the loader has a write grant. |
+| **Kythe** | cross-references through compiler extractors | it resolves references SCIP leaves unresolved. **Result (run 47044483435):** release v0.0.76 has no TypeScript indexer, so only the Go fixture ran (go_extractor then go_indexer, 11.5 s, 273 entries, 72 nodes, 91 edges, 27 KB, and only on a pinned Go 1.22 toolchain, because its indexer panics on newer export data); the test is not met, because SCIP was not run on the same fixture to compare. |
+| **Glean** | Meta's fact store and Angle queries beside facto | a query facto cannot express. **Result (run 47044483435):** no release or tag exists, and the only official image (`ghcr.io/facebookincubator/glean/demo`, 607 MB, last built 2024-06-10) runs its CLI (an empty database in 1.8 s) but ships no SCIP, TypeScript, Python or Rust indexer, so no subject was indexed and the test is not met. |
+| **srcML** | XML trees for C, C++, C#, Java | a repo in those languages appears. **Result:** not applicable, because none of the 95 public bounded-systems repos (`gh repo list bounded-systems --visibility public`, 2026-12-03) has C, C++, C# or Java among its 25 detected languages (mostly TypeScript, JavaScript, Shell, Rust, Nix and Python); no job was added. |
 
 ## Caching: scans as derivations
 

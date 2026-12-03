@@ -26,8 +26,6 @@ name: code-structure-experiments
 # has any (PIPELINE.md, Experiments table).
 
 on:
-  push: # TEMPORARY, removed before ready: dispatch needs the workflow on main
-    branches: [experiments-round-2]
   workflow_dispatch:
   schedule:
     - cron: "23 5 1 * *" # monthly, the 1st at 05:23 UTC
