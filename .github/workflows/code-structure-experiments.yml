@@ -17,9 +17,13 @@ name: code-structure-experiments
 # is an answer and is written to the measurement, never a failure. Only a tool or install
 # failure fails a job, and only that job (fail-fast is off, jobs share nothing).
 #
-# SAME SUPPLY-CHAIN POLICY AS code-scan.yml: the only `uses:` are first-party actions/*
-# pinned by full SHA; Joern is a release archive pinned by version + sha256; Semgrep is the
-# container image pinned by digest, the same one code-scan.yml runs.
+# SAME SUPPLY-CHAIN POLICY AS code-scan.yml: every `uses:` is pinned by full SHA (the
+# actions/* ones, and cachix/install-nix-action, the pin code-database-check.yml uses);
+# Joern and Kythe are release archives pinned by version + sha256; Semgrep and Glean are
+# container images pinned by digest; the SCIP indexers are Nix packages (flake.lock).
+#
+# srcML is not here: it reads C, C++, C# and Java only, and no public bounded-systems repo
+# has any (PIPELINE.md, Experiments table).
 
 on:
   workflow_dispatch:
@@ -133,4 +137,129 @@ jobs:
         with:
           name: experiment-aisec-cpg
           path: aisec-out
+          if-no-files-found: warn
+
+  scip-everything:
+    name: SCIP, every symbol
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Same Nix install pin as code-database-check.yml. The indexers are the packages
+      # nix/code-database.nix uses (nix/pkgs/scip-*, nixpkgs' rust-analyzer and scip).
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
+        with:
+          github_access_token: ${{ github.token }}
+
+      - name: Build the SCIP indexers
+        run: |
+          set -euo pipefail
+          # One environment of the indexers. cargo and rustc are NOT in it: the Rust subject
+          # needs the toolchain its own rust-toolchain.toml pins, installed below. The
+          # expression is inline, not a .nix file, because org baseline's nix-scan runs on
+          # any PR that adds a .nix file and wants `packages.default`, which this flake lacks.
+          expr='let
+            pkgs = import (builtins.getFlake "path:'"${PWD}"'").inputs.nixpkgs { };
+          in pkgs.buildEnv {
+            name = "scip-experiment-tools";
+            paths = [
+              (pkgs.callPackage '"${PWD}"'/nix/pkgs/scip-typescript { })
+              (pkgs.callPackage '"${PWD}"'/nix/pkgs/scip-python { })
+              pkgs.scip
+              pkgs.rust-analyzer
+              pkgs.nodejs_22
+              (pkgs.python3.withPackages (p: [ p.pip ]))
+            ];
+          }'
+          tools="$(nix build --impure --no-link --print-out-paths --max-jobs 2 --expr "${expr}")"
+          echo "${tools}/bin" >> "$GITHUB_PATH"
+
+      - name: Prepare subjects
+        run: python3 tools/experiments/subjects.py prepare "${RUNNER_TEMP}/subjects"
+
+      # rust-analyzer loads the crate through cargo, so the toolchain the repo pins (with
+      # rust-src) must be installed, as for the Joern job.
+      - name: Install the Rust toolchain toolpath pins
+        run: |
+          set -euo pipefail
+          channel="$(grep -oP '(?<=channel = ")[^"]+' "${RUNNER_TEMP}/subjects/toolpath/rust-toolchain.toml")"
+          rustup toolchain install "${channel}" --profile minimal --component rust-src --no-self-update
+
+      - name: Index every subject, count documents, symbols, occurrences, bytes
+        run: python3 tools/experiments/run_scip.py "${RUNNER_TEMP}/subjects" scip-out
+
+      - name: Upload SCIP outputs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: experiment-scip-everything
+          path: scip-out
+          if-no-files-found: warn
+
+  kythe:
+    name: Kythe
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Release tarball pinned like Joern: version + sha256 (the digest GitHub publishes for
+      # kythe-v0.0.76.tar.gz, re-checked by sha256sum before unpacking).
+      - name: Install Kythe v0.0.76 (digest-pinned)
+        env:
+          KYTHE_VERSION: v0.0.76
+          KYTHE_SHA256: eea430f7563db805c99e4d1a427ca60d7aef01cec7669986529cfe2c26296356
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "${RUNNER_TEMP}/kythe.tar.gz" \
+            "https://github.com/kythe/kythe/releases/download/${KYTHE_VERSION}/kythe-${KYTHE_VERSION}.tar.gz"
+          echo "${KYTHE_SHA256}  ${RUNNER_TEMP}/kythe.tar.gz" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/kythe"
+          tar xzf "${RUNNER_TEMP}/kythe.tar.gz" -C "${RUNNER_TEMP}/kythe"
+          rm "${RUNNER_TEMP}/kythe.tar.gz"
+          echo "KYTHE_DIR=${RUNNER_TEMP}/kythe/kythe-${KYTHE_VERSION}" >> "$GITHUB_ENV"
+          echo "KYTHE_VERSION=${KYTHE_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Prepare subjects
+        run: python3 tools/experiments/subjects.py prepare "${RUNNER_TEMP}/subjects"
+
+      - name: Index the Go fixture, record why TypeScript cannot run
+        run: python3 tools/experiments/run_kythe.py "${RUNNER_TEMP}/subjects" kythe-out
+
+      - name: Upload Kythe outputs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: experiment-kythe
+          path: kythe-out
+          if-no-files-found: warn
+
+  glean:
+    name: Glean
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Glean has no releases or tags. Its official image is ghcr.io/facebookincubator/glean/demo
+      # (built weekly from the repo's glean-docker.yml), pinned here by the digest of its
+      # index (`latest` on 2026-12-03).
+      - name: Check Glean's distributions, run its CLI if there is one
+        env:
+          GLEAN_IMAGE: ghcr.io/facebookincubator/glean/demo@sha256:eec9d45a51f7c0bcc8d2260b3e519cd633034851b84cda0bf9d0f91bc8ba6a10
+        run: python3 tools/experiments/run_glean.py glean-out
+
+      - name: Upload Glean measurement
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: experiment-glean
+          path: glean-out
           if-no-files-found: warn
