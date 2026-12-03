@@ -157,8 +157,24 @@ jobs:
       - name: Build the SCIP indexers
         run: |
           set -euo pipefail
-          tools="$(nix build --impure --no-link --print-out-paths --max-jobs 2 --expr \
-            "import ./tools/experiments/scip-tools.nix { pkgs = import (builtins.getFlake \"path:${PWD}\").inputs.nixpkgs { }; }")"
+          # One environment of the indexers. cargo and rustc are NOT in it: the Rust subject
+          # needs the toolchain its own rust-toolchain.toml pins, installed below. The
+          # expression is inline, not a .nix file, because org baseline's nix-scan runs on
+          # any PR that adds a .nix file and wants `packages.default`, which this flake lacks.
+          expr='let
+            pkgs = import (builtins.getFlake "path:'"${PWD}"'").inputs.nixpkgs { };
+          in pkgs.buildEnv {
+            name = "scip-experiment-tools";
+            paths = [
+              (pkgs.callPackage '"${PWD}"'/nix/pkgs/scip-typescript { })
+              (pkgs.callPackage '"${PWD}"'/nix/pkgs/scip-python { })
+              pkgs.scip
+              pkgs.rust-analyzer
+              pkgs.nodejs_22
+              (pkgs.python3.withPackages (p: [ p.pip ]))
+            ];
+          }'
+          tools="$(nix build --impure --no-link --print-out-paths --max-jobs 2 --expr "${expr}")"
           echo "${tools}/bin" >> "$GITHUB_PATH"
 
       - name: Prepare subjects
