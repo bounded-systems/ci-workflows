@@ -129,12 +129,14 @@ jobs:
           # GitHub runs steps under `bash -e`; `set -u` does not turn that off, and a tool's
           # nonzero exit (findings) must be recorded, not kill the step.
           set +e
-          for d in "${OUT}"/clones/*/; do
-            name="$(basename "${d}")"
+          # Iterate repos.tsv, not a glob: `clones/*/` skips dot-named repos like `.github`.
+          while IFS=$'\t' read -r name _ cloned; do
+            [ "${cloned}" = 1 ] || continue
             gitleaks dir --no-banner --redact --exit-code 2 \
-              --report-format json --report-path "${OUT}/gitleaks/${name}.json" "${d}" > /dev/null 2>&1
+              --report-format json --report-path "${OUT}/gitleaks/${name}.json" \
+              "${OUT}/clones/${name}" < /dev/null > /dev/null 2>&1
             printf 'gitleaks\t%s\t%s\n' "${name}" "$?" >> "${OUT}/rc.tsv"
-          done
+          done < "${OUT}/repos.tsv"
 
       - name: Audit workflows (zizmor)
         run: |
@@ -142,12 +144,13 @@ jobs:
           # GitHub runs steps under `bash -e`; `set -u` does not turn that off, and a tool's
           # nonzero exit (findings) must be recorded, not kill the step.
           set +e
-          for d in "${OUT}"/clones/*/; do
-            name="$(basename "${d}")"
-            (cd "${d}" && zizmor --offline --persona regular --format json --no-progress --color never .) \
+          while IFS=$'\t' read -r name _ cloned; do
+            [ "${cloned}" = 1 ] || continue
+            (cd "${OUT}/clones/${name}" && zizmor --offline --persona regular --format json \
+              --no-progress --color never . < /dev/null) \
               > "${OUT}/zizmor/${name}.json" 2> /dev/null
             printf 'zizmor\t%s\t%s\n' "${name}" "$?" >> "${OUT}/rc.tsv"
-          done
+          done < "${OUT}/repos.tsv"
 
       - name: Triage results
         if: always()
