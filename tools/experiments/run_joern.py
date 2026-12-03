@@ -5,9 +5,8 @@ For each subject: joern-parse, joern-export --repr all --format neo4jcsv, node a
 counts by type from the exported CSV, and (the ts and py fixtures only) a data-flow query
 from the HTTP request to the exec/subprocess sink. Writes OUT/measurement.json.
 
-Exit status: non-zero only for a tool failure (Joern missing, a parse that fails for a
-language Joern supports, a query script that errors). A language Joern has no frontend for
-(Rust), and a flow that is not found, are answers and are recorded as such.
+Exit status: non-zero only for a tool failure (Joern missing, a parse or export that fails,
+a query script that errors). A flow that is not found is an answer and is recorded as such.
 
   run_joern.py SUBJECTS_DIR OUT_DIR
 """
@@ -24,7 +23,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import subjects as S  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
-JOERN_LANG = {"ts": "jssrc", "py": "pythonsrc", "go": "gosrc", "rs": None}
+JOERN_LANG = {"ts": "jssrc", "py": "pythonsrc", "go": "golang", "rs": "rust"}
 JVM = ["-J-Xmx6g", "-J-Xss512m"]
 csv.field_size_limit(1 << 30)
 

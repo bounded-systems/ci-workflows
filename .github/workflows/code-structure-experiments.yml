@@ -66,6 +66,15 @@ jobs:
       - name: Prepare subjects
         run: python3 tools/experiments/subjects.py prepare "${RUNNER_TEMP}/subjects"
 
+      # Joern's Rust frontend (rust2cpg) loads the crate through `cargo metadata` with
+      # RUSTUP_AUTO_INSTALL=0, so the toolchain the repo pins must already be installed.
+      # The runner has rustup; this installs the pinned channel (minimal profile).
+      - name: Install the Rust toolchain toolpath pins
+        run: |
+          set -euo pipefail
+          channel="$(grep -oP '(?<=channel = ")[^"]+' "${RUNNER_TEMP}/subjects/toolpath/rust-toolchain.toml")"
+          rustup toolchain install "${channel}" --profile minimal --no-self-update
+
       - name: Run Joern over every subject (parse, export, counts, flow query)
         run: python3 tools/experiments/run_joern.py "${RUNNER_TEMP}/subjects" joern-out
 
