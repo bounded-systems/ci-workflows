@@ -174,10 +174,10 @@ def osv_sweep(d):
     seen = osv_scanned(rd(d, "osv.err") or "")
     j = jd(d, "osv.json") or {}
     # The JSON labels vulnerabilities with CVSS scores, not severities: sev is null.
-    # repos.tsv is "<name> <private> <unreadable>" per org repo; the clones themselves are not uploaded.
+    # repos.tsv is "<name> <private> <cloned 1|0>" per org repo; the clones themselves are not uploaded.
     repos = [l.split("\t") for l in (rd(d, "repos.tsv") or "").splitlines() if l]
     return {"files": len(seen),
-            "targets": {"repos": sum(1 for r in repos if r[-1] == "0"), "sources": len(seen),
+            "targets": {"repos": sum(1 for r in repos if r[-1] == "1"), "sources": len(seen),
                         "packages": sum(int(n) for _, n in seen)},
             "total": sum(len(p.get("vulnerabilities") or []) for r in j.get("results") or []
                          for p in r.get("packages") or [])}

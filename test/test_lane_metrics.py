@@ -225,7 +225,7 @@ class Parsers(unittest.TestCase):
         self.assertEqual((clean["outcome"], clean["findings"]["total"]), ("clean", 0))
 
     def test_org_sweep(self):
-        files = {"repos.tsv": "a\t0\t0\nb\t0\t0\nc\t1\t1\n",
+        files = {"repos.tsv": "a\t0\t1\nb\t0\t1\nc\t1\t0\n",
                  "osv.err": "Scanned /w/clones/a/package-lock.json file and found 3 packages\n",
                  "osv.json": {"results": [{"packages": [{"vulnerabilities": [{}, {}]}]}]},
                  "rc.tsv": "osv\tall\t1\ngitleaks\ta\t2\ngitleaks\tb\t0\nzizmor\ta\t14\nzizmor\tb\t3\n",

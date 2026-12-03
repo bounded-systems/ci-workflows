@@ -1,0 +1,1372 @@
+[
+  {
+    "ident": "dependabot-cooldown",
+    "desc": "insufficient cooldown in Dependabot updates",
+    "url": "https://docs.zizmor.sh/audits/#dependabot-cooldown",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Medium",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/dependabot.yml"
+            }
+          },
+          "annotation": "insufficient implicit default-days (less than 7)",
+          "route": {
+            "route": [
+              {
+                "Key": "updates"
+              },
+              {
+                "Index": 0
+              },
+              {
+                "Key": "package-ecosystem"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 53,
+              "column": 4
+            },
+            "end_point": {
+              "row": 53,
+              "column": 39
+            },
+            "offset_span": {
+              "start": 3080,
+              "end": 3115
+            }
+          },
+          "feature": "package-ecosystem: \"github-actions\"",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "add cooldown configuration",
+        "key": {
+          "Local": {
+            "verbatim_path": "./.github/dependabot.yml"
+          }
+        },
+        "disposition": "safe"
+      }
+    ]
+  },
+  {
+    "ident": "dependabot-cooldown",
+    "desc": "insufficient cooldown in Dependabot updates",
+    "url": "https://docs.zizmor.sh/audits/#dependabot-cooldown",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Medium",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/dependabot.yml"
+            }
+          },
+          "annotation": "insufficient implicit default-days (less than 7)",
+          "route": {
+            "route": [
+              {
+                "Key": "updates"
+              },
+              {
+                "Index": 1
+              },
+              {
+                "Key": "package-ecosystem"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 111,
+              "column": 4
+            },
+            "end_point": {
+              "row": 111,
+              "column": 30
+            },
+            "offset_span": {
+              "start": 6067,
+              "end": 6093
+            }
+          },
+          "feature": "package-ecosystem: \"cargo\"",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "add cooldown configuration",
+        "key": {
+          "Local": {
+            "verbatim_path": "./.github/dependabot.yml"
+          }
+        },
+        "disposition": "safe"
+      }
+    ]
+  },
+  {
+    "ident": "unsound-ternary",
+    "desc": "unsound pseudo-ternary expression",
+    "url": "https://docs.zizmor.sh/audits/#unsound-ternary",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Low",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/claim-sweep.yml"
+            }
+          },
+          "annotation": "pseudo-ternary has falsy true value",
+          "route": {
+            "route": []
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 78,
+              "column": 54
+            },
+            "end_point": {
+              "row": 78,
+              "column": 59
+            },
+            "offset_span": {
+              "start": 3633,
+              "end": 3638
+            }
+          },
+          "feature": "false",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  },
+  {
+    "ident": "artipacked",
+    "desc": "credential persistence through GitHub Actions artifacts",
+    "url": "https://docs.zizmor.sh/audits/#artipacked",
+    "determinations": {
+      "confidence": "Low",
+      "severity": "Medium",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "does not set persist-credentials: false",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 34,
+              "column": 8
+            },
+            "end_point": {
+              "row": 37,
+              "column": 64
+            },
+            "offset_span": {
+              "start": 725,
+              "end": 906
+            }
+          },
+          "feature": "name: Checkout repository\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4\n        with:\n          fetch-depth: 0  # Full history for reproducible builds",
+          "comments": [
+            "# v4",
+            "# Full history for reproducible builds"
+          ]
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "set persist-credentials: false",
+        "key": {
+          "Local": {
+            "verbatim_path": "./.github/workflows/release.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  },
+  {
+    "ident": "artipacked",
+    "desc": "credential persistence through GitHub Actions artifacts",
+    "url": "https://docs.zizmor.sh/audits/#artipacked",
+    "determinations": {
+      "confidence": "Low",
+      "severity": "Medium",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "does not set persist-credentials: false",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "build-cross-platform"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 0
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 211,
+              "column": 8
+            },
+            "end_point": {
+              "row": 214,
+              "column": 24
+            },
+            "offset_span": {
+              "start": 7177,
+              "end": 7318
+            }
+          },
+          "feature": "name: Checkout repository\n        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4\n        with:\n          fetch-depth: 0",
+          "comments": [
+            "# v4"
+          ]
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "set persist-credentials: false",
+        "key": {
+          "Local": {
+            "verbatim_path": "./.github/workflows/release.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  },
+  {
+    "ident": "template-injection",
+    "desc": "code injection via template expansion",
+    "url": "https://docs.zizmor.sh/audits/#template-injection",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Low",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 4
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 61,
+              "column": 8
+            },
+            "end_point": {
+              "row": 85,
+              "column": 13
+            },
+            "offset_span": {
+              "start": 1934,
+              "end": 2866
+            }
+          },
+          "feature": "name: Build deterministic binaries\n        run: |\n          # Hermetic build with Nix\n          nix build .#hooksmith-suite --print-build-logs --show-trace\n          nix build .#analysis-tools --print-build-logs --show-trace\n          \n          # Create release directory\n          mkdir -p release/\n          \n          # Copy binaries with consistent naming\n          cp -r result/bin/* release/\n          \n          # Generate build manifest\n          cat > release/build-manifest.json << EOF\n          {\n            \"version\": \"${{ env.RELEASE_VERSION }}\",\n            \"build_date\": \"${{ env.BUILD_DATE }}\",\n            \"source_date_epoch\": \"${{ env.SOURCE_DATE_EPOCH }}\",\n            \"commit\": \"${{ github.sha }}\",\n            \"ref\": \"${{ github.ref }}\",\n            \"nix_hash\": \"$(nix hash path result)\",\n            \"builder\": \"github-actions\",\n            \"workflow_run_id\": \"${{ github.run_id }}\"\n          }\n          EOF",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "may expand into attacker-controllable code",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 4
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 344,
+              "fragment": {
+                "Raw": "env.RELEASE_VERSION"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 76,
+              "column": 28
+            },
+            "end_point": {
+              "row": 76,
+              "column": 47
+            },
+            "offset_span": {
+              "start": 2471,
+              "end": 2490
+            }
+          },
+          "feature": "|\n          # Hermetic build with Nix\n          nix build .#hooksmith-suite --print-build-logs --show-trace\n          nix build .#analysis-tools --print-build-logs --show-trace\n          \n          # Create release directory\n          mkdir -p release/\n          \n          # Copy binaries with consistent naming\n          cp -r result/bin/* release/\n          \n          # Generate build manifest\n          cat > release/build-manifest.json << EOF\n          {\n            \"version\": \"${{ env.RELEASE_VERSION }}\",\n            \"build_date\": \"${{ env.BUILD_DATE }}\",\n            \"source_date_epoch\": \"${{ env.SOURCE_DATE_EPOCH }}\",\n            \"commit\": \"${{ github.sha }}\",\n            \"ref\": \"${{ github.ref }}\",\n            \"nix_hash\": \"$(nix hash path result)\",\n            \"builder\": \"github-actions\",\n            \"workflow_run_id\": \"${{ github.run_id }}\"\n          }\n          EOF",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "this run block",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 4
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": "KeyOnly",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 62,
+              "column": 8
+            },
+            "end_point": {
+              "row": 62,
+              "column": 11
+            },
+            "offset_span": {
+              "start": 1977,
+              "end": 1980
+            }
+          },
+          "feature": "run",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "replace expression with environment variable",
+        "key": {
+          "Local": {
+            "verbatim_path": "./.github/workflows/release.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  },
+  {
+    "ident": "template-injection",
+    "desc": "code injection via template expansion",
+    "url": "https://docs.zizmor.sh/audits/#template-injection",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Low",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 4
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 61,
+              "column": 8
+            },
+            "end_point": {
+              "row": 85,
+              "column": 13
+            },
+            "offset_span": {
+              "start": 1934,
+              "end": 2866
+            }
+          },
+          "feature": "name: Build deterministic binaries\n        run: |\n          # Hermetic build with Nix\n          nix build .#hooksmith-suite --print-build-logs --show-trace\n          nix build .#analysis-tools --print-build-logs --show-trace\n          \n          # Create release directory\n          mkdir -p release/\n          \n          # Copy binaries with consistent naming\n          cp -r result/bin/* release/\n          \n          # Generate build manifest\n          cat > release/build-manifest.json << EOF\n          {\n            \"version\": \"${{ env.RELEASE_VERSION }}\",\n            \"build_date\": \"${{ env.BUILD_DATE }}\",\n            \"source_date_epoch\": \"${{ env.SOURCE_DATE_EPOCH }}\",\n            \"commit\": \"${{ github.sha }}\",\n            \"ref\": \"${{ github.ref }}\",\n            \"nix_hash\": \"$(nix hash path result)\",\n            \"builder\": \"github-actions\",\n            \"workflow_run_id\": \"${{ github.run_id }}\"\n          }\n          EOF",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "may expand into attacker-controllable code",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 4
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 390,
+              "fragment": {
+                "Raw": "env.BUILD_DATE"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 77,
+              "column": 31
+            },
+            "end_point": {
+              "row": 77,
+              "column": 45
+            },
+            "offset_span": {
+              "start": 2527,
+              "end": 2541
+            }
+          },
+          "feature": "|\n          # Hermetic build with Nix\n          nix build .#hooksmith-suite --print-build-logs --show-trace\n          nix build .#analysis-tools --print-build-logs --show-trace\n          \n          # Create release directory\n          mkdir -p release/\n          \n          # Copy binaries with consistent naming\n          cp -r result/bin/* release/\n          \n          # Generate build manifest\n          cat > release/build-manifest.json << EOF\n          {\n            \"version\": \"${{ env.RELEASE_VERSION }}\",\n            \"build_date\": \"${{ env.BUILD_DATE }}\",\n            \"source_date_epoch\": \"${{ env.SOURCE_DATE_EPOCH }}\",\n            \"commit\": \"${{ github.sha }}\",\n            \"ref\": \"${{ github.ref }}\",\n            \"nix_hash\": \"$(nix hash path result)\",\n            \"builder\": \"github-actions\",\n            \"workflow_run_id\": \"${{ github.run_id }}\"\n          }\n          EOF",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "this run block",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 4
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": "KeyOnly",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 62,
+              "column": 8
+            },
+            "end_point": {
+              "row": 62,
+              "column": 11
+            },
+            "offset_span": {
+              "start": 1977,
+              "end": 1980
+            }
+          },
+          "feature": "run",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "replace expression with environment variable",
+        "key": {
+          "Local": {
+            "verbatim_path": "./.github/workflows/release.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  },
+  {
+    "ident": "template-injection",
+    "desc": "code injection via template expansion",
+    "url": "https://docs.zizmor.sh/audits/#template-injection",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Low",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 4
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 61,
+              "column": 8
+            },
+            "end_point": {
+              "row": 85,
+              "column": 13
+            },
+            "offset_span": {
+              "start": 1934,
+              "end": 2866
+            }
+          },
+          "feature": "name: Build deterministic binaries\n        run: |\n          # Hermetic build with Nix\n          nix build .#hooksmith-suite --print-build-logs --show-trace\n          nix build .#analysis-tools --print-build-logs --show-trace\n          \n          # Create release directory\n          mkdir -p release/\n          \n          # Copy binaries with consistent naming\n          cp -r result/bin/* release/\n          \n          # Generate build manifest\n          cat > release/build-manifest.json << EOF\n          {\n            \"version\": \"${{ env.RELEASE_VERSION }}\",\n            \"build_date\": \"${{ env.BUILD_DATE }}\",\n            \"source_date_epoch\": \"${{ env.SOURCE_DATE_EPOCH }}\",\n            \"commit\": \"${{ github.sha }}\",\n            \"ref\": \"${{ github.ref }}\",\n            \"nix_hash\": \"$(nix hash path result)\",\n            \"builder\": \"github-actions\",\n            \"workflow_run_id\": \"${{ github.run_id }}\"\n          }\n          EOF",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "may expand into attacker-controllable code",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 4
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 438,
+              "fragment": {
+                "Raw": "env.SOURCE_DATE_EPOCH"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 78,
+              "column": 38
+            },
+            "end_point": {
+              "row": 78,
+              "column": 59
+            },
+            "offset_span": {
+              "start": 2585,
+              "end": 2606
+            }
+          },
+          "feature": "|\n          # Hermetic build with Nix\n          nix build .#hooksmith-suite --print-build-logs --show-trace\n          nix build .#analysis-tools --print-build-logs --show-trace\n          \n          # Create release directory\n          mkdir -p release/\n          \n          # Copy binaries with consistent naming\n          cp -r result/bin/* release/\n          \n          # Generate build manifest\n          cat > release/build-manifest.json << EOF\n          {\n            \"version\": \"${{ env.RELEASE_VERSION }}\",\n            \"build_date\": \"${{ env.BUILD_DATE }}\",\n            \"source_date_epoch\": \"${{ env.SOURCE_DATE_EPOCH }}\",\n            \"commit\": \"${{ github.sha }}\",\n            \"ref\": \"${{ github.ref }}\",\n            \"nix_hash\": \"$(nix hash path result)\",\n            \"builder\": \"github-actions\",\n            \"workflow_run_id\": \"${{ github.run_id }}\"\n          }\n          EOF",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "this run block",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 4
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": "KeyOnly",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 62,
+              "column": 8
+            },
+            "end_point": {
+              "row": 62,
+              "column": 11
+            },
+            "offset_span": {
+              "start": 1977,
+              "end": 1980
+            }
+          },
+          "feature": "run",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "replace expression with environment variable",
+        "key": {
+          "Local": {
+            "verbatim_path": "./.github/workflows/release.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  },
+  {
+    "ident": "template-injection",
+    "desc": "code injection via template expansion",
+    "url": "https://docs.zizmor.sh/audits/#template-injection",
+    "determinations": {
+      "confidence": "High",
+      "severity": "High",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 4
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 61,
+              "column": 8
+            },
+            "end_point": {
+              "row": 85,
+              "column": 13
+            },
+            "offset_span": {
+              "start": 1934,
+              "end": 2866
+            }
+          },
+          "feature": "name: Build deterministic binaries\n        run: |\n          # Hermetic build with Nix\n          nix build .#hooksmith-suite --print-build-logs --show-trace\n          nix build .#analysis-tools --print-build-logs --show-trace\n          \n          # Create release directory\n          mkdir -p release/\n          \n          # Copy binaries with consistent naming\n          cp -r result/bin/* release/\n          \n          # Generate build manifest\n          cat > release/build-manifest.json << EOF\n          {\n            \"version\": \"${{ env.RELEASE_VERSION }}\",\n            \"build_date\": \"${{ env.BUILD_DATE }}\",\n            \"source_date_epoch\": \"${{ env.SOURCE_DATE_EPOCH }}\",\n            \"commit\": \"${{ github.sha }}\",\n            \"ref\": \"${{ github.ref }}\",\n            \"nix_hash\": \"$(nix hash path result)\",\n            \"builder\": \"github-actions\",\n            \"workflow_run_id\": \"${{ github.run_id }}\"\n          }\n          EOF",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "may expand into attacker-controllable code",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 4
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 512,
+              "fragment": {
+                "Raw": "github.ref"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 80,
+              "column": 24
+            },
+            "end_point": {
+              "row": 80,
+              "column": 34
+            },
+            "offset_span": {
+              "start": 2679,
+              "end": 2689
+            }
+          },
+          "feature": "|\n          # Hermetic build with Nix\n          nix build .#hooksmith-suite --print-build-logs --show-trace\n          nix build .#analysis-tools --print-build-logs --show-trace\n          \n          # Create release directory\n          mkdir -p release/\n          \n          # Copy binaries with consistent naming\n          cp -r result/bin/* release/\n          \n          # Generate build manifest\n          cat > release/build-manifest.json << EOF\n          {\n            \"version\": \"${{ env.RELEASE_VERSION }}\",\n            \"build_date\": \"${{ env.BUILD_DATE }}\",\n            \"source_date_epoch\": \"${{ env.SOURCE_DATE_EPOCH }}\",\n            \"commit\": \"${{ github.sha }}\",\n            \"ref\": \"${{ github.ref }}\",\n            \"nix_hash\": \"$(nix hash path result)\",\n            \"builder\": \"github-actions\",\n            \"workflow_run_id\": \"${{ github.run_id }}\"\n          }\n          EOF",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "this run block",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 4
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": "KeyOnly",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 62,
+              "column": 8
+            },
+            "end_point": {
+              "row": 62,
+              "column": 11
+            },
+            "offset_span": {
+              "start": 1977,
+              "end": 1980
+            }
+          },
+          "feature": "run",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "replace expression with environment variable",
+        "key": {
+          "Local": {
+            "verbatim_path": "./.github/workflows/release.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  },
+  {
+    "ident": "template-injection",
+    "desc": "code injection via template expansion",
+    "url": "https://docs.zizmor.sh/audits/#template-injection",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Low",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 6
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 103,
+              "column": 8
+            },
+            "end_point": {
+              "row": 106,
+              "column": 79
+            },
+            "offset_span": {
+              "start": 3479,
+              "end": 3615
+            }
+          },
+          "feature": "name: Create tarball\n        run: |\n          cd release\n          tar czf ../hooksmith-${{ env.RELEASE_VERSION }}-linux-x86_64.tar.gz *",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "may expand into attacker-controllable code",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 6
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 33,
+              "fragment": {
+                "Raw": "env.RELEASE_VERSION"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 106,
+              "column": 35
+            },
+            "end_point": {
+              "row": 106,
+              "column": 54
+            },
+            "offset_span": {
+              "start": 3571,
+              "end": 3590
+            }
+          },
+          "feature": "|\n          cd release\n          tar czf ../hooksmith-${{ env.RELEASE_VERSION }}-linux-x86_64.tar.gz *",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "this run block",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "slsa-build"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 6
+              },
+              {
+                "Key": "run"
+              }
+            ]
+          },
+          "feature_kind": "KeyOnly",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 104,
+              "column": 8
+            },
+            "end_point": {
+              "row": 104,
+              "column": 11
+            },
+            "offset_span": {
+              "start": 3508,
+              "end": 3511
+            }
+          },
+          "feature": "run",
+          "comments": []
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": [
+      {
+        "title": "replace expression with environment variable",
+        "key": {
+          "Local": {
+            "verbatim_path": "./.github/workflows/release.yml"
+          }
+        },
+        "disposition": "unsafe"
+      }
+    ]
+  },
+  {
+    "ident": "superfluous-actions",
+    "desc": "action functionality is already included by the runner",
+    "url": "https://docs.zizmor.sh/audits/#superfluous-actions",
+    "determinations": {
+      "confidence": "High",
+      "severity": "Informational",
+      "persona": "Regular"
+    },
+    "locations": [
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "publish-release"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 2
+              },
+              {
+                "Key": "name"
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Related"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 296,
+              "column": 8
+            },
+            "end_point": {
+              "row": 296,
+              "column": 35
+            },
+            "offset_span": {
+              "start": 10385,
+              "end": 10412
+            }
+          },
+          "feature": "name: Create GitHub Release",
+          "comments": []
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "use `gh release` in a script step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "publish-release"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 2
+              },
+              {
+                "Key": "uses"
+              }
+            ]
+          },
+          "feature_kind": {
+            "Subfeature": {
+              "after": 0,
+              "fragment": {
+                "Raw": "softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228"
+              }
+            }
+          },
+          "kind": "Primary"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 297,
+              "column": 14
+            },
+            "end_point": {
+              "row": 297,
+              "column": 82
+            },
+            "offset_span": {
+              "start": 10427,
+              "end": 10495
+            }
+          },
+          "feature": "softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228",
+          "comments": [
+            "# v3.0.2"
+          ]
+        }
+      },
+      {
+        "symbolic": {
+          "key": {
+            "Local": {
+              "verbatim_path": "./.github/workflows/release.yml"
+            }
+          },
+          "annotation": "this step",
+          "route": {
+            "route": [
+              {
+                "Key": "jobs"
+              },
+              {
+                "Key": "publish-release"
+              },
+              {
+                "Key": "steps"
+              },
+              {
+                "Index": 2
+              }
+            ]
+          },
+          "feature_kind": "Normal",
+          "kind": "Hidden"
+        },
+        "concrete": {
+          "location": {
+            "start_point": {
+              "row": 296,
+              "column": 8
+            },
+            "end_point": {
+              "row": 305,
+              "column": 0
+            },
+            "offset_span": {
+              "start": 10385,
+              "end": 10770
+            }
+          },
+          "feature": "name: Create GitHub Release\n        uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2\n        if: startsWith(github.ref, 'refs/tags/')\n        with:\n          files: release-final/*\n          body_path: release-final/RELEASE_NOTES.md\n          draft: false\n          prerelease: ${{ contains(github.ref, '-') }}\n          generate_release_notes: true\n",
+          "comments": [
+            "# v3.0.2"
+          ]
+        }
+      }
+    ],
+    "ignored": false,
+    "fixes": []
+  }
+]

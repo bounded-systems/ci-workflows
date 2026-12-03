@@ -1,0 +1,6 @@
+Scanning dir /home/runner/work/_temp/org-sweep/clones
+Starting filesystem walk for root: /
+Scanned /home/runner/work/_temp/org-sweep/clones/front-desk-scheduler/specs/rust/Cargo.lock file and found 31 packages
+Scanned /home/runner/work/_temp/org-sweep/clones/front-desk-scheduler/specs/shacl/requirements.txt file and found 2 packages
+Scanned /home/runner/work/_temp/org-sweep/clones/.github/bun.lock file and found 5 packages
+Scanned /home/runner/work/_temp/org-sweep/clones/descriptor-kit/bun.lock file and found 6 packages

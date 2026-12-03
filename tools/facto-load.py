@@ -138,7 +138,8 @@ def per_tool_findings(body, rec, run, d):
             repo_vertex(body, slug)
             for f in load_json(d, os.path.join("zizmor", name + ".json")) or []:
                 loc = (f.get("locations") or [{}])[0]
-                path = (((loc.get("symbolic") or {}).get("key") or {}).get("Local") or {}).get("given_path")
+                local = ((loc.get("symbolic") or {}).get("key") or {}).get("Local") or {}
+                path = (local.get("given_path") or local.get("verbatim_path") or "").removeprefix("./") or None
                 row = (((loc.get("concrete") or {}).get("location") or {}).get("start_point") or {}).get("row")
                 finding(body, run, "zizmor", f.get("ident"), slug, path, None if row is None else row + 1,
                         severity=((f.get("determinations") or {}).get("severity") or "").lower() or None)
@@ -165,8 +166,9 @@ def advisories(body, rec, d):
         for r in rows:
             if (r.get("whitelist") or "").strip().lower() == "true" or not r.get("vuln_id") or not r.get("package"):
                 continue
-            pid = body.vertex(f"pkg:nix/{r['package']}@{r.get('version')}", "Package", name=r["package"],
-                              version=r.get("version") or None, ecosystem="nix")
+            ver = r.get("version_local") or None  # vulnxscan's column for the derivation's version
+            pid = body.vertex(f"pkg:nix/{r['package']}@{ver}", "Package", name=r["package"],
+                              version=ver, ecosystem="nix")
             body.edge("affects", body.vertex(f"adv:{r['vuln_id']}", "Advisory", cvss=r.get("severity") or None), pid)
 
 
@@ -176,7 +178,8 @@ def build(dirs):
         for rec in lm.records(d):
             if not rec.get("repo") or not rec.get("sha"):
                 continue
-            repo_vertex(body, rec["repo"])
+            if "/" in rec["repo"]:  # org-sweep records name the org, and its findings name their repos
+                repo_vertex(body, rec["repo"])
             run = run_vertex(body, rec)
             per_tool_findings(body, rec, run, d)
             advisories(body, rec, d)

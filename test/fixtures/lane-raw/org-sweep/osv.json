@@ -1,0 +1,2862 @@
+{
+ "results": [
+  {
+   "source": {
+    "path": "/home/runner/work/_temp/org-sweep/clones/agent-memory/package-lock.json",
+    "type": "lockfile"
+   },
+   "packages": [
+    {
+     "package": {
+      "name": "@hono/node-server",
+      "version": "2.0.12",
+      "ecosystem": "npm"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GHSA-jpvv-r467-5p4w"
+       ],
+       "aliases": [
+        "CVE-2026-126210",
+        "GHSA-jpvv-r467-5p4w"
+       ],
+       "max_severity": "5.3"
+      },
+      {
+       "ids": [
+        "GHSA-qv5m-9pm6-hqp3"
+       ],
+       "aliases": [
+        "CVE-2026-126343",
+        "GHSA-qv5m-9pm6-hqp3"
+       ],
+       "max_severity": "5.3"
+      },
+      {
+       "ids": [
+        "GHSA-rmxm-3fg6-px4f"
+       ],
+       "aliases": [
+        "CVE-2026-118663",
+        "GHSA-rmxm-3fg6-px4f"
+       ],
+       "max_severity": "5.3"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/11/GHSA-jpvv-r467-5p4w/GHSA-jpvv-r467-5p4w.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@hono/node-server",
+          "purl": "pkg:npm/%40hono/node-server"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.1.6"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/11/GHSA-jpvv-r467-5p4w/GHSA-jpvv-r467-5p4w.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@hono/node-server",
+          "purl": "pkg:npm/%40hono/node-server"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.19.18"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-126210"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-436"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-11-12T21:28:02Z",
+        "nvd_published_at": null,
+        "severity": "MODERATE"
+       },
+       "details": "### Summary\n\n`@hono/node-server` passes the raw request-target to the WHATWG URL parser, which treats a backslash in the path as `/` and then resolves `..` segments. A request for `/admin\\secret` or `/public\\..\\admin/secret` reaches the application as `/admin/secret`. A reverse proxy that follows RFC 3986 forwards the backslash unchanged and applies its path-based rules to the original path, so the request reaches a route the proxy is meant to block.\n\n### Details\n\nA raw backslash is not allowed in a request-target (RFC 3986, RFC 9112 Section 3.2.1), and RFC 9112 Section 3.2 says a recipient should reject such a request rather than correct it. Proxies such as nginx on Linux, HAProxy and Envoy keep the backslash as an ordinary character, so they and the application see different paths.\n\nThe fix responds with `400 Bad Request` to a request whose path contains a raw backslash, for HTTP/1.1, HTTP/2, absolute-form request-targets and WebSocket upgrades. A percent-encoded backslash and a backslash in the query string are still accepted.\n\n### Impact\n\nAn unauthenticated client can reach a route that a reverse proxy, load balancer or WAF in front of the application blocks by path.\n\nThis affects applications served by `@hono/node-server` behind a front component that makes path-based decisions and forwards a backslash unchanged. Access control inside the Hono application, such as middleware on `/admin/*`, runs on the rewritten path and is not affected.",
+       "id": "GHSA-jpvv-r467-5p4w",
+       "modified": "2026-11-12T21:45:03.417268669Z",
+       "published": "2026-11-12T21:28:02Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/security/advisories/GHSA-jpvv-r467-5p4w"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/commit/3868998a805ae79216535ad3986c1e7228dee313"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/commit/fb97395ec36af66567c76976e741110b02804d1c"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/honojs/node-server"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/releases/tag/v1.19.18"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/releases/tag/v2.1.6"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "@hono/node-server: Backslash in the request path is parsed as a path separator, bypassing path-based access control at a reverse proxy"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/11/GHSA-qv5m-9pm6-hqp3/GHSA-qv5m-9pm6-hqp3.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@hono/node-server",
+          "purl": "pkg:npm/%40hono/node-server"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.1.6"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-126343"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-248"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-11-12T21:32:48Z",
+        "nvd_published_at": null,
+        "severity": "MODERATE"
+       },
+       "details": "### Summary\n\nWhile `@hono/node-server` waits for the Hono application to handle a WebSocket upgrade request, the socket has no error listener. If the client resets the TCP connection during that time, the resulting `ECONNRESET` is emitted as an unhandled `'error'` event and the process terminates.\n\n### Details\n\nThe upgrade handler awaits the application before attaching any listener to the socket. When middleware on the upgrade path does asynchronous work, such as an authentication lookup, a connection reset in that window has no handler. If a global `uncaughtException` handler swallows the error, the pending upgrade is never released and its entry is retained for the lifetime of the process.\n\nThe fix attaches error and close listeners to the socket before calling the application, releases the pending upgrade when the socket closes, and skips the handshake on a destroyed socket.\n\n### Impact\n\nAn unauthenticated client can terminate the server process with a single connection by sending a WebSocket upgrade request and resetting the connection before the application has responded. Where the crash is suppressed, repeated requests grow the heap.\n\nThis affects applications that enable WebSocket support in `@hono/node-server` and run asynchronous middleware or handlers on the upgrade path.",
+       "id": "GHSA-qv5m-9pm6-hqp3",
+       "modified": "2026-11-12T21:45:03.406890390Z",
+       "published": "2026-11-12T21:32:48Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/security/advisories/GHSA-qv5m-9pm6-hqp3"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/commit/61cc0267e613e684401f17c27538ba3bf97339a4"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/honojs/node-server"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/releases/tag/v2.1.6"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "@hono/node-server: Unhandled `ECONNRESET` on the socket during an asynchronous WebSocket upgrade crashes the process"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-rmxm-3fg6-px4f/GHSA-rmxm-3fg6-px4f.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@hono/node-server",
+          "purl": "pkg:npm/%40hono/node-server"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "1.19.10"
+            },
+            {
+             "fixed": "2.1.3"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-118663"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-174"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-28T21:05:00Z",
+        "nvd_published_at": null,
+        "severity": "MODERATE"
+       },
+       "details": "### Summary\n\n`serveStatic` decodes the request path a second time after Hono has already decoded it for routing. A crafted request can be routed as one path and served as another, so middleware mounted on a static prefix does not run for a file under that prefix.\n\n### Details\n\nHono decodes the request path once before routing. `serveStatic` decoded it again before resolving the file. With a malformed percent-encoded sequence, the first decode leaves part of the path encoded, the router matches the encoded form, and the second decode resolves the real directory. The file is still resolved inside the configured root; this is not a traversal outside it.\n\n### Impact\n\nAn unauthenticated attacker may reach static files without the middleware on their prefix running, for example an authentication check. This affects applications that mount middleware on part of the directory served by `serveStatic`. Applications that serve only public files are not affected.",
+       "id": "GHSA-rmxm-3fg6-px4f",
+       "modified": "2026-10-28T21:15:04.153052864Z",
+       "published": "2026-10-28T21:05:00Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/security/advisories/GHSA-rmxm-3fg6-px4f"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/commit/982179278529d5673812116b042829f27794966f"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/honojs/node-server"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/releases/tag/v2.1.3"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "@hono/node-server: `serveStatic` decodes the request path a second time, leading to bypass of middleware on static paths"
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "@modelcontextprotocol/sdk",
+      "version": "1.30.0",
+      "ecosystem": "npm"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GHSA-22jm-h49p-29qw"
+       ],
+       "aliases": [
+        "CVE-2026-111767",
+        "GHSA-22jm-h49p-29qw"
+       ],
+       "max_severity": "8.6"
+      },
+      {
+       "ids": [
+        "GHSA-46jr-4wx8-v453"
+       ],
+       "aliases": [
+        "CVE-2026-111768",
+        "GHSA-46jr-4wx8-v453"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "GHSA-6prh-2h8m-c8cw"
+       ],
+       "aliases": [
+        "CVE-2026-111769",
+        "GHSA-6prh-2h8m-c8cw"
+       ],
+       "max_severity": "6.5"
+      },
+      {
+       "ids": [
+        "GHSA-6qxp-vccf-f47h"
+       ],
+       "aliases": [
+        "CVE-2026-104850",
+        "GHSA-6qxp-vccf-f47h"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "GHSA-f897-62hf-6gxq"
+       ],
+       "aliases": [
+        "GHSA-f897-62hf-6gxq"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "GHSA-rvq5-wwqv-78pq"
+       ],
+       "aliases": [
+        "CVE-2026-111771",
+        "GHSA-rvq5-wwqv-78pq"
+       ],
+       "max_severity": "6.8"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-22jm-h49p-29qw/GHSA-22jm-h49p-29qw.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/sdk",
+          "purl": "pkg:npm/%40modelcontextprotocol/sdk"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "1.24.0"
+            },
+            {
+             "fixed": "1.32.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-111767"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-639",
+         "CWE-862"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-20T18:26:54Z",
+        "nvd_published_at": null,
+        "severity": "HIGH"
+       },
+       "details": "### Summary\nIn affected versions, the experimental tasks feature (`taskStore`) did not check which session created a task. Clients sharing one `InMemoryTaskStore` could list, read and cancel each other's tasks.\n\nExperimental tasks are deprecated. The 2026-07-28 specification replaced them with a redesigned extension. The best course of action is to stop using them.\n\n### Am I affected?\nOnly if your HTTP server passes `taskStore` to `McpServer` or `Server`. If `grep -ri taskstore --exclude-dir=node_modules .` finds nothing, you are not affected.\n\nAffected versions: `@modelcontextprotocol/sdk` 1.24.0 through 1.31.0. The 2.x packages are not affected.\n\n### Fix\nUpgrade to `@modelcontextprotocol/sdk` 1.32.0 or later. Each task is now tied to the session that created it, so a client that starts a new session can no longer reach its earlier tasks.\n\nIf you cannot upgrade yet, remove `taskStore`, or create one `InMemoryTaskStore` per session.",
+       "id": "GHSA-22jm-h49p-29qw",
+       "modified": "2026-10-20T18:45:09.486849334Z",
+       "published": "2026-10-20T18:26:54Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-22jm-h49p-29qw"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2925"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/727075b5bbeb77fbea22041b36b72a73042160fa"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:L",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "MCP TypeScript SDK: Experimental tasks were not tied to the session that created them"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-46jr-4wx8-v453/GHSA-46jr-4wx8-v453.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/sdk",
+          "purl": "pkg:npm/%40modelcontextprotocol/sdk"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "1.3.0"
+            },
+            {
+             "fixed": "1.32.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-46jr-4wx8-v453/GHSA-46jr-4wx8-v453.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/server",
+          "purl": "pkg:npm/%40modelcontextprotocol/server"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.3.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-111768"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-770"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-20T20:06:35Z",
+        "nvd_published_at": null,
+        "severity": "HIGH"
+       },
+       "details": "### Summary\nIn affected versions, servers put no limit on how many array elements and object keys they validated in one request. One HTTP request within the default 4 MiB size limit could exhaust the server's memory, and the process aborted with `JavaScript heap out of memory`.\n\nNo credentials are needed, unless you authenticate requests before they reach the SDK.\n\n### Am I affected?\nYes, if clients you do not fully trust can reach your server over HTTP. The risk is highest for `McpServer` tools whose input contains an array or a record. stdio-only servers are not affected.\n\nAffected versions:\n\n- `@modelcontextprotocol/sdk` 1.3.0 through 1.31.0\n- `@modelcontextprotocol/server` 2.0.0 through 2.2.0\n\n### Fix\nUpgrade to:\n\n- 1.x: `@modelcontextprotocol/sdk` 1.32.0 or later\n- 2.x: `@modelcontextprotocol/server` 2.3.0 or later\n\n**Upgrading alone changes nothing.** The patched versions add an `McpServer` option, `maxToolInputElements`, that is off by default. Make both of these changes:\n\n1. Set `maxToolInputElements` just above the largest input your tools need, for example `new McpServer(info, { maxToolInputElements: 10_000 })`. It counts array elements and object keys in a call's arguments. A call over the limit gets an `isError: true` result.\n2. Lower the request size limit to what your tools need. The option covers tool arguments only, and the size limit covers everything else. Set `maxRequestBodySize` on the transport or `createMcpHandler()`. If you parse the body yourself, for example with `express.json()` or Fastify, set that parser's limit.\n\nIf you cannot upgrade yet, make the second change. `maxRequestBodySize` needs `@modelcontextprotocol/sdk` 1.30.1 or `@modelcontextprotocol/server` 2.1.0. Below that, use a reverse proxy.",
+       "id": "GHSA-46jr-4wx8-v453",
+       "modified": "2026-10-20T20:15:05.222078887Z",
+       "published": "2026-10-20T20:06:35Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-46jr-4wx8-v453"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2926"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2927"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/6d8dbc6cb590edf766fcb66b636ca6b654e99c37"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/fd26801b3b387742fe24a90ed4b275dd6072209f"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "MCP TypeScript SDK: One HTTP request within the default size limit could exhaust server memory during validation"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-6prh-2h8m-c8cw/GHSA-6prh-2h8m-c8cw.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/sdk",
+          "purl": "pkg:npm/%40modelcontextprotocol/sdk"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.32.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-6prh-2h8m-c8cw/GHSA-6prh-2h8m-c8cw.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/client",
+          "purl": "pkg:npm/%40modelcontextprotocol/client"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.3.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-111769"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-200"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-20T18:26:30Z",
+        "nvd_published_at": null,
+        "severity": "MODERATE"
+       },
+       "details": "### Summary\nIn affected versions, the SDK's HTTP client transports and OAuth requests followed redirects to any origin.\n\nIf an MCP server or authorization server redirected a request to another origin, that origin received custom request headers (such as an `X-API-Key` set in `requestInit.headers`) and the `mcp-session-id` header. On a `307` or `308` it also received the request body, including OAuth token requests with their `refresh_token` and `client_secret`.\n\nOn current runtimes `fetch` already drops the `Authorization` header across origins.\n\n### Am I affected?\nYes, if your application uses `StreamableHTTPClientTransport`, `SSEClientTransport`, or the SDK's OAuth client functions such as `auth()`. stdio clients are not affected.\n\nAffected versions:\n\n- `@modelcontextprotocol/sdk` all versions through 1.31.0\n- `@modelcontextprotocol/client` 2.0.0 through 2.2.0\n\n### Fix\nUpgrade to:\n\n- 1.x: `@modelcontextprotocol/sdk` 1.32.0 or later\n- 2.x: `@modelcontextprotocol/client` 2.3.0 or later\n\nRedirects are now followed only within the same origin, and not at all in browsers. If your MCP server or authorization server redirects to another origin on purpose, configure the final URL instead. Setting `redirectPolicy: 'follow'` on a transport restores the old behaviour and the exposure.\n\nIf a redirect may have reached a host you do not control, rotate the API keys and `client_secret` your application held and revoke its tokens.\n\nIf you cannot upgrade yet, pass a `fetch` that refuses redirects, for example `(url, init) => fetch(url, { ...init, redirect: 'error' })`.",
+       "id": "GHSA-6prh-2h8m-c8cw",
+       "modified": "2026-10-20T18:45:09.465104395Z",
+       "published": "2026-10-20T18:26:30Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-6prh-2h8m-c8cw"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2901"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2902"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/30bfe5139f4b0825c90cd725f9a7e3f9af5e120d"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/433eb413dc305ebeb93b8ebcde0095a8fc0d5fa0"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "MCP TypeScript client SDK: HTTP client transports and OAuth requests followed cross-origin redirects and re-sent custom headers and request bodies"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-6qxp-vccf-f47h/GHSA-6qxp-vccf-f47h.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/sdk",
+          "purl": "pkg:npm/%40modelcontextprotocol/sdk"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "1.12.0"
+            },
+            {
+             "fixed": "1.31.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-6qxp-vccf-f47h/GHSA-6qxp-vccf-f47h.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/client",
+          "purl": "pkg:npm/%40modelcontextprotocol/client"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.2.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-104850"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-345",
+         "CWE-522"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-06T15:35:44Z",
+        "nvd_published_at": null,
+        "severity": "HIGH"
+       },
+       "details": "### Summary\nIn affected versions, the SDK's OAuth client let the MCP server decide which authorization server received the client's OAuth credentials. Credentials were not tied to the authorization server they belong to.\n\nA malicious or compromised MCP server could name its own authorization server. With no user interaction, the client would send it:\n\n- the `refresh_token` and `client_secret` stored from an earlier sign-in\n- the `client_secret` or signed assertion configured on a bundled provider\n\n### Am I affected?\nYes, if both of these hold:\n\n- your application uses the SDK's OAuth client over HTTP, through any of:\n    - an `authProvider` on a transport\n    - the `withOAuth()` middleware\n    - direct calls to `auth()` or `fetchToken()`\n- it may connect to an MCP server you do not fully trust while holding credentials for a legitimate authorization server\n\nAffected versions:\n\n- `@modelcontextprotocol/sdk` 1.12.0 through 1.30.1\n- `@modelcontextprotocol/client` 2.0.0 through 2.1.0, only for:\n    - bundled providers without `expectedIssuer`\n    - credentials stored or supplied without `issuer`\n    - direct calls to `fetchToken()`\n    - providers that read storage back through `OAuthTokensSchema` or `OAuthClientInformationSchema`\n\nNot affected:\n\n- MCP servers built with the SDK\n- stdio clients\n\n### Fix\nUpgrade to:\n\n- 1.x: `@modelcontextprotocol/sdk` 1.31.0 or later\n- 2.x: `@modelcontextprotocol/client` 2.2.0 or later, and `@modelcontextprotocol/core` 2.2.0 or later if you import it directly\n\nThe client now records the authorization server as `issuer` on saved credentials and does not send them to a different one. The user signs in again, or the call throws.\n\nIn the following cases, upgrading to the patched version is not enough. You also need to make a change:\n\n- **Bundled providers** (`ClientCredentialsProvider`, `PrivateKeyJwtProvider`, `StaticPrivateKeyJwtProvider`, `CrossAppAccessProvider`): pass `expectedIssuer`, for example `expectedIssuer: 'https://auth.example.com'`. Without it they still use whichever authorization server the MCP server names.\n- **Credentials saved without `issuer`:** tokens and client information your `OAuthClientProvider` persisted (file, keychain, database) before upgrading, including everything 1.x saved before 1.31.0. They still go to whichever authorization server is named at first use. Add `issuer` to them, or clear them so users sign in again.\n- **Your own `OAuthClientProvider`:** save exactly what `saveTokens()` and `saveClientInformation()` are given, including `issuer`. For pre-registered credentials, include `issuer` in what `clientInformation()` returns.\n\nNot covered by this fix:\n\n- a new interactive sign-in, which still goes to the authorization server the MCP server names. Only complete sign-ins for servers you trust.\n- `refreshAuthorization()` and `exchangeAuthorization()` called directly\n- 2.x with `skipIssuerMetadataValidation: true`\n\nIf an affected client may have connected to an untrusted MCP server, rotate its client secret or signing key and revoke its tokens.\n\nIf you cannot upgrade yet, connect OAuth clients only to MCP servers you trust. 2.0.0 and 2.1.0 already accept `expectedIssuer`.",
+       "id": "GHSA-6qxp-vccf-f47h",
+       "modified": "2026-10-06T15:46:47.143033168Z",
+       "published": "2026-10-06T15:35:44Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-6qxp-vccf-f47h"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2887"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/edd12e282620ebf770d67316f19cf91d4112a1bd"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/v2.2.0"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "MCP TypeScript SDK: OAuth client could send credentials to an authorization server chosen by the MCP server"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-f897-62hf-6gxq/GHSA-f897-62hf-6gxq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/sdk",
+          "purl": "pkg:npm/%40modelcontextprotocol/sdk"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "1.10.0"
+            },
+            {
+             "fixed": "1.30.1"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-f897-62hf-6gxq/GHSA-f897-62hf-6gxq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/server",
+          "purl": "pkg:npm/%40modelcontextprotocol/server"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.1.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-f897-62hf-6gxq/GHSA-f897-62hf-6gxq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/node",
+          "purl": "pkg:npm/%40modelcontextprotocol/node"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.1.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-f897-62hf-6gxq/GHSA-f897-62hf-6gxq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/hono",
+          "purl": "pkg:npm/%40modelcontextprotocol/hono"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.0.1"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-770"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-27T19:02:00Z",
+        "nvd_published_at": null,
+        "severity": "HIGH"
+       },
+       "details": "### Summary\nIn affected versions, MCP servers reachable over HTTP put no limit on the size of a POST body or on the number of messages in a JSON-RPC batch. Large requests could exhaust the server's memory, and one long batch could block it from serving anyone else. No credentials were needed, unless your application authenticates requests before they reach the SDK.\n\n### Am I affected?\nYes, if clients you do not fully trust can reach your server over Streamable HTTP. A body parser such as `express.json()` does not protect you, because it does not limit batch length. Servers that only use stdio are not affected.\n\nAffected versions:\n\n- `@modelcontextprotocol/sdk` 1.10.0 through 1.30.0\n- `@modelcontextprotocol/server` 2.0.0\n- `@modelcontextprotocol/node` 2.0.0\n- `@modelcontextprotocol/hono` 2.0.0\n\n### Fix\nUpgrade to:\n\n- 1.x: `@modelcontextprotocol/sdk` 1.30.1 or later\n- 2.x: `@modelcontextprotocol/server` 2.1.0, `@modelcontextprotocol/node` 2.1.0 and `@modelcontextprotocol/hono` 2.0.1 or later. Upgrade every one you have installed.\n\nBodies over 4 MiB now get `413`, and batches over 100 messages get `400`. If your clients send larger bodies, raise the new `maxRequestBodySize` option.\n\nIf you cannot upgrade yet, cap request body size in a reverse proxy.",
+       "id": "GHSA-f897-62hf-6gxq",
+       "modified": "2026-10-27T19:15:22.388698300Z",
+       "published": "2026-10-27T19:02:00Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-f897-62hf-6gxq"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2698"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2717"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/7b781ed4e25355a25d15974f3c76de81299694ed"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/a9f6eb709b85459d01e8f2a9e881fef2621756c1"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/1.30.1"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/@modelcontextprotocol/hono@2.0.1"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/@modelcontextprotocol/node@2.1.0"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/@modelcontextprotocol/server@2.1.0"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "MCP TypeScript SDK: HTTP server transports and handlers did not limit request body size or JSON-RPC batch length"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-rvq5-wwqv-78pq/GHSA-rvq5-wwqv-78pq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/sdk",
+          "purl": "pkg:npm/%40modelcontextprotocol/sdk"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "1.6.0"
+            },
+            {
+             "fixed": "1.32.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-rvq5-wwqv-78pq/GHSA-rvq5-wwqv-78pq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/server",
+          "purl": "pkg:npm/%40modelcontextprotocol/server"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.3.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-rvq5-wwqv-78pq/GHSA-rvq5-wwqv-78pq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/express",
+          "purl": "pkg:npm/%40modelcontextprotocol/express"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.0.2"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-rvq5-wwqv-78pq/GHSA-rvq5-wwqv-78pq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/server-legacy",
+          "purl": "pkg:npm/%40modelcontextprotocol/server-legacy"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.3.1"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-111771"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-863"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-20T19:43:36Z",
+        "nvd_published_at": null,
+        "severity": "MODERATE"
+       },
+       "details": "### Summary\nIn affected versions, the SDK's server-side bearer authentication had no way to check that a token was issued for your server (its audience). Where one authorization server issues tokens for several services, a valid token for another service was also accepted by your MCP server.\n\n### Am I affected?\nYes, if your HTTP server uses `requireBearerAuth()` or `verifyBearerToken()`, its authorization server also issues tokens for other services, and your `verifyAccessToken()` does not check the token's audience (`aud`) itself.\n\nAffected versions:\n\n- `@modelcontextprotocol/sdk` 1.6.0 through 1.31.0\n- `@modelcontextprotocol/server` 2.0.0 through 2.2.0\n- `@modelcontextprotocol/express` 2.0.0 through 2.0.1\n- `@modelcontextprotocol/server-legacy` 2.0.0 through 2.3.0\n\n### Fix\nUpgrade to:\n\n- 1.x: `@modelcontextprotocol/sdk` 1.32.0 or later\n- 2.x: `@modelcontextprotocol/server` 2.3.0 or later, together with `@modelcontextprotocol/express` 2.0.2 or later if you use it\n- `@modelcontextprotocol/server-legacy` 2.3.1 or later\n\n**Upgrading alone changes nothing.** The patched versions add an `expectedResource` setting that is off by default. To turn the check on, make both of these changes together:\n\n1. Pass the audience your authorization server puts in tokens for your server: `requireBearerAuth({ verifier, expectedResource: new URL('https://mcp.example.com/mcp') })`.\n2. Return the token's audience from `verifyAccessToken()` as `AuthInfo.resource`, also a `URL`.\n\nA token for another service then gets `401`. With only the first change, every request gets `401`.\n\nIf you cannot upgrade yet, reject any token whose `aud` does not include your server inside `verifyAccessToken()`. That closes the issue on every version.",
+       "id": "GHSA-rvq5-wwqv-78pq",
+       "modified": "2026-10-20T20:00:04.595309934Z",
+       "published": "2026-10-20T19:43:36Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-rvq5-wwqv-78pq"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/40f8f4e229d963cd7fd2890bda2aeebe7005299a"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/5a0724d14cf34a27a3b070224d2996cdd611df9f"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/5a1867390b91b8836f49af76c45427279f513325"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "MCP TypeScript SDK: Server bearer authentication accepted tokens issued for another service"
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "body-parser",
+      "version": "2.3.0",
+      "ecosystem": "npm"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GHSA-27r3-jxmh-p828"
+       ],
+       "aliases": [
+        "CVE-2026-111181",
+        "GHSA-27r3-jxmh-p828"
+       ],
+       "max_severity": "7.5"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-27r3-jxmh-p828/GHSA-27r3-jxmh-p828.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "body-parser",
+          "purl": "pkg:npm/body-parser"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.4.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-27r3-jxmh-p828/GHSA-27r3-jxmh-p828.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "body-parser",
+          "purl": "pkg:npm/body-parser"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.20.9"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-111181"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-248"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-23T20:53:11Z",
+        "nvd_published_at": "2026-10-22T15:17:04Z",
+        "severity": "HIGH"
+       },
+       "details": "### Impact\n\nA single request can crash any application using `body-parser` with default options. When a request carries a `Content-Encoding` (for example `gzip`), `body-parser` pipes it into a decompression stream and, after reading the body, leaves that stream piped with no error listener. A payload of one valid compressed frame followed by trailing bytes decodes and the application responds normally, but the trailing bytes then reach the already-finished decoder, which emits an error that is re-thrown as an uncaught exception and terminates the process. No authentication or matching route is required, since parsing runs before routing.\n\n### Patches\n\nFixed in body-parser 2.4.0 and 1.20.9. Upgrade to one of these versions.\n\n### Workarounds\n\nPass `inflate: false` to the body-parser middleware if the application does not need to accept compressed request bodies. This rejects encoded requests before any decompression stream is created.",
+       "id": "GHSA-27r3-jxmh-p828",
+       "modified": "2026-10-23T21:00:06.131613693Z",
+       "published": "2026-10-23T20:53:11Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/expressjs/body-parser/security/advisories/GHSA-27r3-jxmh-p828"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-111181"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/expressjs/body-parser/commit/1260c3845f54502a05a87594f09a334786bb34d7"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/expressjs/body-parser/commit/f7075eae3a84c3473ab4bf0a777da28db208e916"
+        },
+        {
+         "type": "WEB",
+         "url": "https://cna.openjsf.org/security-advisories.html"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/expressjs/body-parser"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/expressjs/body-parser/releases/tag/1.20.9"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/expressjs/body-parser/releases/tag/v2.4.0"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "body-parser vulnerable to Denial of Service via trailing bytes after a compressed request body"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "source": {
+    "path": "/home/runner/work/_temp/org-sweep/clones/anchored-chain-sqlite/bun.lock",
+    "type": "lockfile"
+   },
+   "packages": [
+    {
+     "package": {
+      "name": "esbuild",
+      "version": "0.18.20",
+      "ecosystem": "npm"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GHSA-67mh-4wv8-2f99"
+       ],
+       "aliases": [
+        "GHSA-67mh-4wv8-2f99"
+       ],
+       "max_severity": "5.3"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "last_known_affected_version_range": "<= 0.24.2",
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2025/02/GHSA-67mh-4wv8-2f99/GHSA-67mh-4wv8-2f99.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "esbuild",
+          "purl": "pkg:npm/esbuild"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "0.25.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-346"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2025-02-10T17:48:07Z",
+        "nvd_published_at": null,
+        "severity": "MODERATE"
+       },
+       "details": "### Summary\n\nesbuild allows any websites to send any request to the development server and read the response due to default CORS settings.\n\n### Details\n\nesbuild sets `Access-Control-Allow-Origin: *` header to all requests, including the SSE connection, which allows any websites to send any request to the development server and read the response.\n\nhttps://github.com/evanw/esbuild/blob/df815ac27b84f8b34374c9182a93c94718f8a630/pkg/api/serve_other.go#L121\nhttps://github.com/evanw/esbuild/blob/df815ac27b84f8b34374c9182a93c94718f8a630/pkg/api/serve_other.go#L363\n\n**Attack scenario**:\n\n1. The attacker serves a malicious web page (`http://malicious.example.com`).\n1. The user accesses the malicious web page.\n1. The attacker sends a `fetch('http://127.0.0.1:8000/main.js')` request by JS in that malicious web page. This request is normally blocked by same-origin policy, but that's not the case for the reasons above.\n1. The attacker gets the content of `http://127.0.0.1:8000/main.js`.\n\nIn this scenario, I assumed that the attacker knows the URL of the bundle output file name. But the attacker can also get that information by\n\n- Fetching `/index.html`: normally you have a script tag here\n- Fetching `/assets`: it's common to have a `assets` directory when you have JS files and CSS files in a different directory and the directory listing feature tells the attacker the list of files\n- Connecting `/esbuild` SSE endpoint: the SSE endpoint sends the URL path of the changed files when the file is changed (`new EventSource('/esbuild').addEventListener('change', e => console.log(e.type, e.data))`)\n- Fetching URLs in the known file: once the attacker knows one file, the attacker can know the URLs imported from that file\n\nThe scenario above fetches the compiled content, but if the victim has the source map option enabled, the attacker can also get the non-compiled content by fetching the source map file.\n\n### PoC\n\n1. Download [reproduction.zip](https://github.com/user-attachments/files/18561484/reproduction.zip)\n2. Extract it and move to that directory\n1. Run `npm i`\n1. Run `npm run watch`\n1. Run `fetch('http://127.0.0.1:8000/app.js').then(r => r.text()).then(content => console.log(content))` in a different website's dev tools.\n\n![image](https://github.com/user-attachments/assets/08fc2e4d-e1ec-44ca-b0ea-78a73c3c40e9)\n\n### Impact\n\nUsers using the serve feature may get the source code stolen by malicious websites.",
+       "id": "GHSA-67mh-4wv8-2f99",
+       "modified": "2026-09-10T03:50:22.418128505Z",
+       "published": "2025-02-10T17:48:07Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/evanw/esbuild/security/advisories/GHSA-67mh-4wv8-2f99"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/evanw/esbuild/commit/de85afd65edec9ebc44a11e245fd9e9a2e99760d"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/evanw/esbuild"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:N/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "esbuild enables any website to send any requests to the development server and read the response"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "source": {
+    "path": "/home/runner/work/_temp/org-sweep/clones/bd/bun.lock",
+    "type": "lockfile"
+   },
+   "packages": [
+    {
+     "package": {
+      "name": "js-yaml",
+      "version": "4.2.0",
+      "ecosystem": "npm"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GHSA-2883-xcg3-v3hh"
+       ],
+       "aliases": [
+        "CVE-2026-84375",
+        "GHSA-2883-xcg3-v3hh"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "GHSA-52cp-r559-cp3m"
+       ],
+       "aliases": [
+        "CVE-2026-59869",
+        "GHSA-52cp-r559-cp3m"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "GHSA-5p4m-2wfm-xmqj"
+       ],
+       "aliases": [
+        "GHSA-5p4m-2wfm-xmqj"
+       ],
+       "max_severity": "7.5"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/09/GHSA-2883-xcg3-v3hh/GHSA-2883-xcg3-v3hh.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "js-yaml",
+          "purl": "pkg:npm/js-yaml"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "4.0.0"
+            },
+            {
+             "fixed": "4.3.2"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/09/GHSA-2883-xcg3-v3hh/GHSA-2883-xcg3-v3hh.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "js-yaml",
+          "purl": "pkg:npm/js-yaml"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "3.0.0"
+            },
+            {
+             "fixed": "3.15.2"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-84375"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-400",
+         "CWE-407"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-09-08T21:24:51Z",
+        "nvd_published_at": "2026-09-01T22:17:19Z",
+        "severity": "HIGH"
+       },
+       "details": "## Summary\n\n`maxTotalMergeKeys` does not count empty mappings. An attacker can repeatedly merge a large sequence of them and consume significant CPU without reaching the configured limit.\n\n## Example\n\n```yaml\narr: &arr [{}, {}, {}, ...] # N empty mappings\ntargets:\n  - <<: *arr                # repeated K times\n```\n\nFor every target, the loader iterates all `N` elements of `arr`. This results in `O(N * K)` work while `totalMergeKeys` remains unchanged.\n\n## PoC\n\n```js\nimport { performance } from 'node:perf_hooks'\nimport { load, YAML11_SCHEMA } from 'js-yaml'\n\nconst n = 20000\n\nconst src =\n  'arr: &arr [' + '{},'.repeat(n).slice(0, -1) + ']\\n' +\n  'targets:\\n' +\n  '  - <<: *arr\\n'.repeat(n)\n\nconst started = performance.now()\n\nload(src, { schema: YAML11_SCHEMA })\n\nconsole.log(`${(performance.now() - started).toFixed(1)} ms`)\n```\n\nObserved results:\n\n| N | YAML size | Time |\n|---:|---:|---:|\n| 800 | ~13 KB | ~20 ms |\n| 3200 | ~50 KB | ~180 ms |\n| 20000 | ~500 KB | ~13 s |\n\n## Impact\n\nAn attacker can submit a relatively small YAML document that causes prolonged CPU consumption despite the default `maxTotalMergeKeys` limit.\n\n## Fix\n\nCount each merge-source mapping as one budget unit, in addition to counting its keys.\n\n## Difference with v5\n\nIn v3 & v4, merge is enabled by default. So, the severity score is higher.",
+       "id": "GHSA-2883-xcg3-v3hh",
+       "modified": "2026-09-08T21:30:05.575808098Z",
+       "published": "2026-09-08T21:24:51Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/nodeca/js-yaml/security/advisories/GHSA-2883-xcg3-v3hh"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-84375"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/nodeca/js-yaml/pull/797"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/nodeca/js-yaml/commit/3485bc06ff8a0251505f44a00414d90df2466639"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/nodeca/js-yaml/commit/6a8e05f9a485188ed730ac81e81ae221352ef480"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/nodeca/js-yaml/commit/d90b6612a5a84385bdcb556c44578eac76dc0f6b"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/nodeca/js-yaml"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/nodeca/js-yaml/releases/tag/3.15.2"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/nodeca/js-yaml/releases/tag/4.3.2"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "js-yaml: maxTotalMergeKeys does not limit CPU use for empty merge sources"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/07/GHSA-52cp-r559-cp3m/GHSA-52cp-r559-cp3m.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "js-yaml",
+          "purl": "pkg:npm/js-yaml"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "3.0.0"
+            },
+            {
+             "fixed": "3.15.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/07/GHSA-52cp-r559-cp3m/GHSA-52cp-r559-cp3m.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "js-yaml",
+          "purl": "pkg:npm/js-yaml"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "4.0.0"
+            },
+            {
+             "fixed": "4.3.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-59869"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-400",
+         "CWE-407"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-07-20T21:19:09Z",
+        "nvd_published_at": "2026-07-08T16:16:33Z",
+        "severity": "HIGH"
+       },
+       "details": "### Impact\n\njs-yaml can spend quadratic CPU time parsing a document whose size grows only linearly. The issue is triggered by a chain of mappings where each mapping merges the previous one:\n\n```yaml\na0: &a0 { k0: 0 }\na1: &a1 { <<: *a0, k1: 1 }\na2: &a2 { <<: *a1, k2: 2 }\na3: &a3 { <<: *a2, k3: 3 }\n...\nb: *aN\n```\n\nFor each new mapping, the loader has to enumerate the keys inherited from the previous mapping. With N chained mappings, this results in roughly 1 + 2 + ... + N merged-key visits, i.e., O(N^2) work for O(N) input size.\n\n### PoC\n\nFrom N = 4000 delay become > 1s (doc size < 100K)\n\n```js\nimport { performance } from 'node:perf_hooks'\nimport { Buffer } from 'node:buffer'\nimport { load, YAML11_SCHEMA } from 'js-yaml'\n\nconst n = Number(process.argv[2] || 4000)\n\nfunction makeMergeChain (count) {\n  const lines = ['a0: &a0 { k0: 0 }']\n\n  for (let i = 1; i < count; i++) {\n    lines.push(`a${i}: &a${i} { <<: *a${i - 1}, k${i}: ${i} }`)\n  }\n\n  lines.push(`b: *a${count - 1}`)\n  return `${lines.join('\\n')}\\n`\n}\n\nconst source = makeMergeChain(n)\n\nconsole.log(source.split('\\n').slice(0, 8).join('\\n'))\nconsole.log('...')\nconsole.log(source.split('\\n').slice(-4).join('\\n'))\nconsole.log()\nconsole.log(`N: ${n}`)\nconsole.log(`YAML size: ${Buffer.byteLength(source)} bytes`)\n\nconst started = performance.now()\nconst result = load(source, { schema: YAML11_SCHEMA })\nconst elapsed = performance.now() - started\n\nconsole.log(`parse time: ${elapsed.toFixed(1)} ms`)\nconsole.log(`top-level keys: ${Object.keys(result).length}`)\nconsole.log(`b keys: ${Object.keys(result.b).length}`)\n```\n\n### Patches\n\nFix released. The most robust protection is to limit the total number of merged keys per parse call. This should close all past and future edge cases with merge. The default 10K-key limit should be okay in most cases.",
+       "id": "GHSA-52cp-r559-cp3m",
+       "modified": "2026-09-10T03:50:12.263307536Z",
+       "published": "2026-07-20T21:19:09Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/nodeca/js-yaml/security/advisories/GHSA-52cp-r559-cp3m"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-59869"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/nodeca/js-yaml/commit/24f13e79ee1343a7e30bd6f6c9d9cdbf0ac9b2b7"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/nodeca/js-yaml/commit/59423c6f8cdc78742ac00e25a4dd39ef16b702e4"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/nodeca/js-yaml"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/nodeca/js-yaml/releases/tag/3.15.0"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/nodeca/js-yaml/releases/tag/4.3.0"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "js-yaml: YAML merge-key chains can force quadratic CPU consumption"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/08/GHSA-5p4m-2wfm-xmqj/GHSA-5p4m-2wfm-xmqj.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "js-yaml",
+          "purl": "pkg:npm/js-yaml"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "4.0.0"
+            },
+            {
+             "fixed": "4.3.1"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/08/GHSA-5p4m-2wfm-xmqj/GHSA-5p4m-2wfm-xmqj.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "js-yaml",
+          "purl": "pkg:npm/js-yaml"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "3.0.0"
+            },
+            {
+             "fixed": "3.15.1"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-407"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-08-06T20:27:32Z",
+        "nvd_published_at": null,
+        "severity": "HIGH"
+       },
+       "details": "# Quadratic CPU consumption in `!!omap` resolution (js-yaml 3.x and 4.x)\n\n## Summary\n\n`resolveYamlOmap()` enforces key uniqueness for `!!omap` sequences with a linear\nscan (`objectKeys.indexOf(...)`) inside the per-element loop, making resolution\n**O(n\u00b2)** in the number of entries. A modestly sized YAML document therefore\nconsumes disproportionate CPU inside `yaml.load()`, giving a denial of service\nagainst any consumer that parses untrusted YAML.\n\n`!!omap` is registered in the **default schema**\n(`lib/schema/default.js` \u2192 `require('../type/omap')`), so a plain\n`yaml.load(untrustedInput)` with no options is affected \u2014 no custom schema or\nnon-default configuration is required.\n\n**This is the same weakness as CVE-2026-59870 / GHSA-724g-mxrg-4qvm**, which was\nfixed in the 5.x line in 5.2.1. That fix was never backported: both currently\nmaintained legacy lines still carry the original implementation.\n\n## Affected versions\n\n| Line | Latest tested | Status |\n|---|---|---|\n| 3.x | **3.15.0** | Affected \u2014 `objectKeys.indexOf(pairKey)` at `lib/type/omap.js:29` |\n| 4.x | **4.3.0** | Affected \u2014 `objectKeys.indexOf(pairKey)` at `lib/type/omap.js:30` |\n| 5.x | 5.2.2 | **Not affected** \u2014 fixed in 5.2.1 (uses a `Set`) |\n\nBoth figures are the newest release of each line at the time of writing, so\nthis is not a \"you are on an old version\" issue.\n\n## Details\n\n`lib/type/omap.js` (js-yaml 4.3.0):\n\n```js\nif (objectKeys.indexOf(pairKey) === -1) objectKeys.push(pairKey)\nelse return false\n```\n\n`objectKeys` grows by one element per entry, and `Array.prototype.indexOf` is a\nlinear scan, so resolving an `n`-entry `!!omap` performs roughly\n`1 + 2 + \u2026 + n` comparisons \u2014 quadratic in `n`. The work happens synchronously\ninside `yaml.load()`, blocking the event loop for its whole duration.\n\nThe 5.x line already solves exactly this by tracking seen keys in a `Set`\n(`src/tag/sequence/omap.ts`):\n\n```ts\nif (carrier.seen.has(key)) return 'duplicate key in ordered map'\ncarrier.seen.add(key)\n```\n\n## Proof of concept\n\n```js\n// poc.js  \u2014  node poc.js\nconst yaml = require('js-yaml');\nconst doc = n => '!!omap\\n' + Array.from({length: n}, (_, i) => `- k${i}: ${i}`).join('\\n') + '\\n';\n\nfor (const n of [10000, 20000, 40000, 80000]) {\n  const d = doc(n), t = Date.now();\n  yaml.load(d);                      // default schema, no options\n  console.log(`n=${n} bytes=${d.length} load=${Date.now() - t}ms`);\n}\n```\n\n### Measured (node v20.20.2, default heap, no flags)\n\n**js-yaml 4.3.0**\n\n```\nn=10000  bytes=137787   load=54ms\nn=20000  bytes=297787   load=169ms\nn=40000  bytes=617787   load=646ms\nn=80000  bytes=1257787  load=2607ms\n```\n\n**js-yaml 3.15.0**\n\n```\nn=10000  bytes=137787   load=53ms\nn=20000  bytes=297787   load=166ms\nn=40000  bytes=617787   load=641ms\nn=80000  bytes=1257787  load=2567ms\n```\n\nRuntime grows by a factor of ~4 for each doubling of `n`, which is the\nsignature of O(n\u00b2) (linear growth would be ~2\u00d7).\n\nScaling further: a **2.48 MB** document with 150,000 entries blocked\n`yaml.load()` for **10.8 seconds**.\n\n## Impact\n\nAny service that parses attacker-influenced YAML with js-yaml 3.x or 4.x can be\nstalled with a small input. Because the loop is synchronous, a single request\nblocks the Node.js event loop and stalls every other request in the process \u2014\nso the amplification is per-process, not just per-request.\n\nSuggested severity: consistent with **CVE-2026-59870** (the same weakness in\n5.x), i.e. Availability-only impact, network attack vector, no privileges or\nuser interaction required.\n\n## Suggested fix\n\nMirror the 5.x fix \u2014 replace the linear scan with a `Set`:\n\n```js\n// lib/type/omap.js\nconst seen = new Set()\n// ...\nif (seen.has(pairKey)) return false\nseen.add(pairKey)\n```\n\nThis preserves the existing duplicate-key rejection semantics exactly while\nmaking resolution O(n). A `maxOmapLength`-style cap would also work, but the\n`Set` matches what 5.x already ships and requires no new option.\n\n## References\n\n- CVE-2026-59870 / GHSA-724g-mxrg-4qvm \u2014 same weakness in 5.0.0\u20135.2.0, fixed in 5.2.1\n- `lib/type/omap.js` (3.x, 4.x) \u2014 the affected resolver\n- `lib/schema/default.js` \u2014 registers `!!omap` in the default schema\n\n## Discovery\n\nFound by an automated static-analysis and executed-proof-of-concept scanner run\nagainst js-yaml 4.2.0, then manually verified against 3.15.0 and 4.3.0 by\nexecuting the proof of concept above. All timings in this report were measured\non the **current** releases of each line, not on the version originally scanned.",
+       "id": "GHSA-5p4m-2wfm-xmqj",
+       "modified": "2026-09-10T03:50:53.407436483Z",
+       "published": "2026-08-06T20:27:32Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/nodeca/js-yaml/security/advisories/GHSA-5p4m-2wfm-xmqj"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/nodeca/js-yaml"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "JS-YAML: Quadratic CPU consumption in !!omap resolution (3.x and 4.x) \u2014 CVE-2026-59870 fix not backported"
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "zod",
+      "version": "4.4.3",
+      "ecosystem": "npm"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GHSA-mrhx-c7xc-m3w5"
+       ],
+       "aliases": [
+        "CVE-2023-54404",
+        "GHSA-mrhx-c7xc-m3w5"
+       ],
+       "max_severity": "8.2"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-mrhx-c7xc-m3w5/GHSA-mrhx-c7xc-m3w5.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "zod",
+          "purl": "pkg:npm/zod"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "4.6.6"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2023-54404"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-770"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-23T18:26:50Z",
+        "nvd_published_at": "2026-10-01T18:17:11Z",
+        "severity": "HIGH"
+       },
+       "details": "Zod schema-validation library through 4.6.5 contains an uncontrolled resource consumption vulnerability that allows attackers to exhaust memory by submitting a large array to an application using an array schema without a length constraint. Attackers can exploit the handleArrayResult parse logic in $ZodArray, which accumulates every validation issue for each failing element with no cap or early termination, causing the process to allocate excessive issue objects and crash due to out-of-memory conditions.",
+       "id": "GHSA-mrhx-c7xc-m3w5",
+       "modified": "2026-10-23T18:30:09.376405885Z",
+       "published": "2026-10-01T18:32:46Z",
+       "references": [
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-54404"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/colinhacks/zod/issues/1872"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/colinhacks/zod/pull/6475"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/colinhacks/zod/pull/6652"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/colinhacks/zod/commit/a0ebf970f2d752e5f58527cd2942ff48be4f46bd"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/colinhacks/zod"
+        },
+        {
+         "type": "WEB",
+         "url": "https://www.vulncheck.com/advisories/zod-uncontrolled-resource-consumption-via-array-validation"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+         "type": "CVSS_V3"
+        },
+        {
+         "score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N",
+         "type": "CVSS_V4"
+        }
+       ],
+       "summary": "Zod can exhaust memory while validating oversized constrained collections"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "source": {
+    "path": "/home/runner/work/_temp/org-sweep/clones/bounded-tools-mcp/package-lock.json",
+    "type": "lockfile"
+   },
+   "packages": [
+    {
+     "package": {
+      "name": "@hono/node-server",
+      "version": "2.0.12",
+      "ecosystem": "npm"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GHSA-jpvv-r467-5p4w"
+       ],
+       "aliases": [
+        "CVE-2026-126210",
+        "GHSA-jpvv-r467-5p4w"
+       ],
+       "max_severity": "5.3"
+      },
+      {
+       "ids": [
+        "GHSA-qv5m-9pm6-hqp3"
+       ],
+       "aliases": [
+        "CVE-2026-126343",
+        "GHSA-qv5m-9pm6-hqp3"
+       ],
+       "max_severity": "5.3"
+      },
+      {
+       "ids": [
+        "GHSA-rmxm-3fg6-px4f"
+       ],
+       "aliases": [
+        "CVE-2026-118663",
+        "GHSA-rmxm-3fg6-px4f"
+       ],
+       "max_severity": "5.3"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/11/GHSA-jpvv-r467-5p4w/GHSA-jpvv-r467-5p4w.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@hono/node-server",
+          "purl": "pkg:npm/%40hono/node-server"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.1.6"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/11/GHSA-jpvv-r467-5p4w/GHSA-jpvv-r467-5p4w.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@hono/node-server",
+          "purl": "pkg:npm/%40hono/node-server"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.19.18"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-126210"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-436"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-11-12T21:28:02Z",
+        "nvd_published_at": null,
+        "severity": "MODERATE"
+       },
+       "details": "### Summary\n\n`@hono/node-server` passes the raw request-target to the WHATWG URL parser, which treats a backslash in the path as `/` and then resolves `..` segments. A request for `/admin\\secret` or `/public\\..\\admin/secret` reaches the application as `/admin/secret`. A reverse proxy that follows RFC 3986 forwards the backslash unchanged and applies its path-based rules to the original path, so the request reaches a route the proxy is meant to block.\n\n### Details\n\nA raw backslash is not allowed in a request-target (RFC 3986, RFC 9112 Section 3.2.1), and RFC 9112 Section 3.2 says a recipient should reject such a request rather than correct it. Proxies such as nginx on Linux, HAProxy and Envoy keep the backslash as an ordinary character, so they and the application see different paths.\n\nThe fix responds with `400 Bad Request` to a request whose path contains a raw backslash, for HTTP/1.1, HTTP/2, absolute-form request-targets and WebSocket upgrades. A percent-encoded backslash and a backslash in the query string are still accepted.\n\n### Impact\n\nAn unauthenticated client can reach a route that a reverse proxy, load balancer or WAF in front of the application blocks by path.\n\nThis affects applications served by `@hono/node-server` behind a front component that makes path-based decisions and forwards a backslash unchanged. Access control inside the Hono application, such as middleware on `/admin/*`, runs on the rewritten path and is not affected.",
+       "id": "GHSA-jpvv-r467-5p4w",
+       "modified": "2026-11-12T21:45:03.417268669Z",
+       "published": "2026-11-12T21:28:02Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/security/advisories/GHSA-jpvv-r467-5p4w"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/commit/3868998a805ae79216535ad3986c1e7228dee313"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/commit/fb97395ec36af66567c76976e741110b02804d1c"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/honojs/node-server"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/releases/tag/v1.19.18"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/releases/tag/v2.1.6"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "@hono/node-server: Backslash in the request path is parsed as a path separator, bypassing path-based access control at a reverse proxy"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/11/GHSA-qv5m-9pm6-hqp3/GHSA-qv5m-9pm6-hqp3.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@hono/node-server",
+          "purl": "pkg:npm/%40hono/node-server"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.1.6"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-126343"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-248"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-11-12T21:32:48Z",
+        "nvd_published_at": null,
+        "severity": "MODERATE"
+       },
+       "details": "### Summary\n\nWhile `@hono/node-server` waits for the Hono application to handle a WebSocket upgrade request, the socket has no error listener. If the client resets the TCP connection during that time, the resulting `ECONNRESET` is emitted as an unhandled `'error'` event and the process terminates.\n\n### Details\n\nThe upgrade handler awaits the application before attaching any listener to the socket. When middleware on the upgrade path does asynchronous work, such as an authentication lookup, a connection reset in that window has no handler. If a global `uncaughtException` handler swallows the error, the pending upgrade is never released and its entry is retained for the lifetime of the process.\n\nThe fix attaches error and close listeners to the socket before calling the application, releases the pending upgrade when the socket closes, and skips the handshake on a destroyed socket.\n\n### Impact\n\nAn unauthenticated client can terminate the server process with a single connection by sending a WebSocket upgrade request and resetting the connection before the application has responded. Where the crash is suppressed, repeated requests grow the heap.\n\nThis affects applications that enable WebSocket support in `@hono/node-server` and run asynchronous middleware or handlers on the upgrade path.",
+       "id": "GHSA-qv5m-9pm6-hqp3",
+       "modified": "2026-11-12T21:45:03.406890390Z",
+       "published": "2026-11-12T21:32:48Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/security/advisories/GHSA-qv5m-9pm6-hqp3"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/commit/61cc0267e613e684401f17c27538ba3bf97339a4"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/honojs/node-server"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/releases/tag/v2.1.6"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "@hono/node-server: Unhandled `ECONNRESET` on the socket during an asynchronous WebSocket upgrade crashes the process"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-rmxm-3fg6-px4f/GHSA-rmxm-3fg6-px4f.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@hono/node-server",
+          "purl": "pkg:npm/%40hono/node-server"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "1.19.10"
+            },
+            {
+             "fixed": "2.1.3"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-118663"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-174"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-28T21:05:00Z",
+        "nvd_published_at": null,
+        "severity": "MODERATE"
+       },
+       "details": "### Summary\n\n`serveStatic` decodes the request path a second time after Hono has already decoded it for routing. A crafted request can be routed as one path and served as another, so middleware mounted on a static prefix does not run for a file under that prefix.\n\n### Details\n\nHono decodes the request path once before routing. `serveStatic` decoded it again before resolving the file. With a malformed percent-encoded sequence, the first decode leaves part of the path encoded, the router matches the encoded form, and the second decode resolves the real directory. The file is still resolved inside the configured root; this is not a traversal outside it.\n\n### Impact\n\nAn unauthenticated attacker may reach static files without the middleware on their prefix running, for example an authentication check. This affects applications that mount middleware on part of the directory served by `serveStatic`. Applications that serve only public files are not affected.",
+       "id": "GHSA-rmxm-3fg6-px4f",
+       "modified": "2026-10-28T21:15:04.153052864Z",
+       "published": "2026-10-28T21:05:00Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/security/advisories/GHSA-rmxm-3fg6-px4f"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/commit/982179278529d5673812116b042829f27794966f"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/honojs/node-server"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/honojs/node-server/releases/tag/v2.1.3"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "@hono/node-server: `serveStatic` decodes the request path a second time, leading to bypass of middleware on static paths"
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "@modelcontextprotocol/sdk",
+      "version": "1.30.0",
+      "ecosystem": "npm"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GHSA-22jm-h49p-29qw"
+       ],
+       "aliases": [
+        "CVE-2026-111767",
+        "GHSA-22jm-h49p-29qw"
+       ],
+       "max_severity": "8.6"
+      },
+      {
+       "ids": [
+        "GHSA-46jr-4wx8-v453"
+       ],
+       "aliases": [
+        "CVE-2026-111768",
+        "GHSA-46jr-4wx8-v453"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "GHSA-6prh-2h8m-c8cw"
+       ],
+       "aliases": [
+        "CVE-2026-111769",
+        "GHSA-6prh-2h8m-c8cw"
+       ],
+       "max_severity": "6.5"
+      },
+      {
+       "ids": [
+        "GHSA-6qxp-vccf-f47h"
+       ],
+       "aliases": [
+        "CVE-2026-104850",
+        "GHSA-6qxp-vccf-f47h"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "GHSA-f897-62hf-6gxq"
+       ],
+       "aliases": [
+        "GHSA-f897-62hf-6gxq"
+       ],
+       "max_severity": "7.5"
+      },
+      {
+       "ids": [
+        "GHSA-rvq5-wwqv-78pq"
+       ],
+       "aliases": [
+        "CVE-2026-111771",
+        "GHSA-rvq5-wwqv-78pq"
+       ],
+       "max_severity": "6.8"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-22jm-h49p-29qw/GHSA-22jm-h49p-29qw.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/sdk",
+          "purl": "pkg:npm/%40modelcontextprotocol/sdk"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "1.24.0"
+            },
+            {
+             "fixed": "1.32.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-111767"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-639",
+         "CWE-862"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-20T18:26:54Z",
+        "nvd_published_at": null,
+        "severity": "HIGH"
+       },
+       "details": "### Summary\nIn affected versions, the experimental tasks feature (`taskStore`) did not check which session created a task. Clients sharing one `InMemoryTaskStore` could list, read and cancel each other's tasks.\n\nExperimental tasks are deprecated. The 2026-07-28 specification replaced them with a redesigned extension. The best course of action is to stop using them.\n\n### Am I affected?\nOnly if your HTTP server passes `taskStore` to `McpServer` or `Server`. If `grep -ri taskstore --exclude-dir=node_modules .` finds nothing, you are not affected.\n\nAffected versions: `@modelcontextprotocol/sdk` 1.24.0 through 1.31.0. The 2.x packages are not affected.\n\n### Fix\nUpgrade to `@modelcontextprotocol/sdk` 1.32.0 or later. Each task is now tied to the session that created it, so a client that starts a new session can no longer reach its earlier tasks.\n\nIf you cannot upgrade yet, remove `taskStore`, or create one `InMemoryTaskStore` per session.",
+       "id": "GHSA-22jm-h49p-29qw",
+       "modified": "2026-10-20T18:45:09.486849334Z",
+       "published": "2026-10-20T18:26:54Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-22jm-h49p-29qw"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2925"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/727075b5bbeb77fbea22041b36b72a73042160fa"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:L",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "MCP TypeScript SDK: Experimental tasks were not tied to the session that created them"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-46jr-4wx8-v453/GHSA-46jr-4wx8-v453.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/sdk",
+          "purl": "pkg:npm/%40modelcontextprotocol/sdk"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "1.3.0"
+            },
+            {
+             "fixed": "1.32.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-46jr-4wx8-v453/GHSA-46jr-4wx8-v453.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/server",
+          "purl": "pkg:npm/%40modelcontextprotocol/server"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.3.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-111768"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-770"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-20T20:06:35Z",
+        "nvd_published_at": null,
+        "severity": "HIGH"
+       },
+       "details": "### Summary\nIn affected versions, servers put no limit on how many array elements and object keys they validated in one request. One HTTP request within the default 4 MiB size limit could exhaust the server's memory, and the process aborted with `JavaScript heap out of memory`.\n\nNo credentials are needed, unless you authenticate requests before they reach the SDK.\n\n### Am I affected?\nYes, if clients you do not fully trust can reach your server over HTTP. The risk is highest for `McpServer` tools whose input contains an array or a record. stdio-only servers are not affected.\n\nAffected versions:\n\n- `@modelcontextprotocol/sdk` 1.3.0 through 1.31.0\n- `@modelcontextprotocol/server` 2.0.0 through 2.2.0\n\n### Fix\nUpgrade to:\n\n- 1.x: `@modelcontextprotocol/sdk` 1.32.0 or later\n- 2.x: `@modelcontextprotocol/server` 2.3.0 or later\n\n**Upgrading alone changes nothing.** The patched versions add an `McpServer` option, `maxToolInputElements`, that is off by default. Make both of these changes:\n\n1. Set `maxToolInputElements` just above the largest input your tools need, for example `new McpServer(info, { maxToolInputElements: 10_000 })`. It counts array elements and object keys in a call's arguments. A call over the limit gets an `isError: true` result.\n2. Lower the request size limit to what your tools need. The option covers tool arguments only, and the size limit covers everything else. Set `maxRequestBodySize` on the transport or `createMcpHandler()`. If you parse the body yourself, for example with `express.json()` or Fastify, set that parser's limit.\n\nIf you cannot upgrade yet, make the second change. `maxRequestBodySize` needs `@modelcontextprotocol/sdk` 1.30.1 or `@modelcontextprotocol/server` 2.1.0. Below that, use a reverse proxy.",
+       "id": "GHSA-46jr-4wx8-v453",
+       "modified": "2026-10-20T20:15:05.222078887Z",
+       "published": "2026-10-20T20:06:35Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-46jr-4wx8-v453"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2926"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2927"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/6d8dbc6cb590edf766fcb66b636ca6b654e99c37"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/fd26801b3b387742fe24a90ed4b275dd6072209f"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "MCP TypeScript SDK: One HTTP request within the default size limit could exhaust server memory during validation"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-6prh-2h8m-c8cw/GHSA-6prh-2h8m-c8cw.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/sdk",
+          "purl": "pkg:npm/%40modelcontextprotocol/sdk"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.32.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-6prh-2h8m-c8cw/GHSA-6prh-2h8m-c8cw.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/client",
+          "purl": "pkg:npm/%40modelcontextprotocol/client"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.3.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-111769"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-200"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-20T18:26:30Z",
+        "nvd_published_at": null,
+        "severity": "MODERATE"
+       },
+       "details": "### Summary\nIn affected versions, the SDK's HTTP client transports and OAuth requests followed redirects to any origin.\n\nIf an MCP server or authorization server redirected a request to another origin, that origin received custom request headers (such as an `X-API-Key` set in `requestInit.headers`) and the `mcp-session-id` header. On a `307` or `308` it also received the request body, including OAuth token requests with their `refresh_token` and `client_secret`.\n\nOn current runtimes `fetch` already drops the `Authorization` header across origins.\n\n### Am I affected?\nYes, if your application uses `StreamableHTTPClientTransport`, `SSEClientTransport`, or the SDK's OAuth client functions such as `auth()`. stdio clients are not affected.\n\nAffected versions:\n\n- `@modelcontextprotocol/sdk` all versions through 1.31.0\n- `@modelcontextprotocol/client` 2.0.0 through 2.2.0\n\n### Fix\nUpgrade to:\n\n- 1.x: `@modelcontextprotocol/sdk` 1.32.0 or later\n- 2.x: `@modelcontextprotocol/client` 2.3.0 or later\n\nRedirects are now followed only within the same origin, and not at all in browsers. If your MCP server or authorization server redirects to another origin on purpose, configure the final URL instead. Setting `redirectPolicy: 'follow'` on a transport restores the old behaviour and the exposure.\n\nIf a redirect may have reached a host you do not control, rotate the API keys and `client_secret` your application held and revoke its tokens.\n\nIf you cannot upgrade yet, pass a `fetch` that refuses redirects, for example `(url, init) => fetch(url, { ...init, redirect: 'error' })`.",
+       "id": "GHSA-6prh-2h8m-c8cw",
+       "modified": "2026-10-20T18:45:09.465104395Z",
+       "published": "2026-10-20T18:26:30Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-6prh-2h8m-c8cw"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2901"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2902"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/30bfe5139f4b0825c90cd725f9a7e3f9af5e120d"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/433eb413dc305ebeb93b8ebcde0095a8fc0d5fa0"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:L/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "MCP TypeScript client SDK: HTTP client transports and OAuth requests followed cross-origin redirects and re-sent custom headers and request bodies"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-6qxp-vccf-f47h/GHSA-6qxp-vccf-f47h.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/sdk",
+          "purl": "pkg:npm/%40modelcontextprotocol/sdk"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "1.12.0"
+            },
+            {
+             "fixed": "1.31.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-6qxp-vccf-f47h/GHSA-6qxp-vccf-f47h.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/client",
+          "purl": "pkg:npm/%40modelcontextprotocol/client"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.2.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-104850"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-345",
+         "CWE-522"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-06T15:35:44Z",
+        "nvd_published_at": null,
+        "severity": "HIGH"
+       },
+       "details": "### Summary\nIn affected versions, the SDK's OAuth client let the MCP server decide which authorization server received the client's OAuth credentials. Credentials were not tied to the authorization server they belong to.\n\nA malicious or compromised MCP server could name its own authorization server. With no user interaction, the client would send it:\n\n- the `refresh_token` and `client_secret` stored from an earlier sign-in\n- the `client_secret` or signed assertion configured on a bundled provider\n\n### Am I affected?\nYes, if both of these hold:\n\n- your application uses the SDK's OAuth client over HTTP, through any of:\n    - an `authProvider` on a transport\n    - the `withOAuth()` middleware\n    - direct calls to `auth()` or `fetchToken()`\n- it may connect to an MCP server you do not fully trust while holding credentials for a legitimate authorization server\n\nAffected versions:\n\n- `@modelcontextprotocol/sdk` 1.12.0 through 1.30.1\n- `@modelcontextprotocol/client` 2.0.0 through 2.1.0, only for:\n    - bundled providers without `expectedIssuer`\n    - credentials stored or supplied without `issuer`\n    - direct calls to `fetchToken()`\n    - providers that read storage back through `OAuthTokensSchema` or `OAuthClientInformationSchema`\n\nNot affected:\n\n- MCP servers built with the SDK\n- stdio clients\n\n### Fix\nUpgrade to:\n\n- 1.x: `@modelcontextprotocol/sdk` 1.31.0 or later\n- 2.x: `@modelcontextprotocol/client` 2.2.0 or later, and `@modelcontextprotocol/core` 2.2.0 or later if you import it directly\n\nThe client now records the authorization server as `issuer` on saved credentials and does not send them to a different one. The user signs in again, or the call throws.\n\nIn the following cases, upgrading to the patched version is not enough. You also need to make a change:\n\n- **Bundled providers** (`ClientCredentialsProvider`, `PrivateKeyJwtProvider`, `StaticPrivateKeyJwtProvider`, `CrossAppAccessProvider`): pass `expectedIssuer`, for example `expectedIssuer: 'https://auth.example.com'`. Without it they still use whichever authorization server the MCP server names.\n- **Credentials saved without `issuer`:** tokens and client information your `OAuthClientProvider` persisted (file, keychain, database) before upgrading, including everything 1.x saved before 1.31.0. They still go to whichever authorization server is named at first use. Add `issuer` to them, or clear them so users sign in again.\n- **Your own `OAuthClientProvider`:** save exactly what `saveTokens()` and `saveClientInformation()` are given, including `issuer`. For pre-registered credentials, include `issuer` in what `clientInformation()` returns.\n\nNot covered by this fix:\n\n- a new interactive sign-in, which still goes to the authorization server the MCP server names. Only complete sign-ins for servers you trust.\n- `refreshAuthorization()` and `exchangeAuthorization()` called directly\n- 2.x with `skipIssuerMetadataValidation: true`\n\nIf an affected client may have connected to an untrusted MCP server, rotate its client secret or signing key and revoke its tokens.\n\nIf you cannot upgrade yet, connect OAuth clients only to MCP servers you trust. 2.0.0 and 2.1.0 already accept `expectedIssuer`.",
+       "id": "GHSA-6qxp-vccf-f47h",
+       "modified": "2026-10-06T15:46:47.143033168Z",
+       "published": "2026-10-06T15:35:44Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-6qxp-vccf-f47h"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2887"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/edd12e282620ebf770d67316f19cf91d4112a1bd"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/v2.2.0"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "MCP TypeScript SDK: OAuth client could send credentials to an authorization server chosen by the MCP server"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-f897-62hf-6gxq/GHSA-f897-62hf-6gxq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/sdk",
+          "purl": "pkg:npm/%40modelcontextprotocol/sdk"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "1.10.0"
+            },
+            {
+             "fixed": "1.30.1"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-f897-62hf-6gxq/GHSA-f897-62hf-6gxq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/server",
+          "purl": "pkg:npm/%40modelcontextprotocol/server"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.1.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-f897-62hf-6gxq/GHSA-f897-62hf-6gxq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/node",
+          "purl": "pkg:npm/%40modelcontextprotocol/node"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.1.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-f897-62hf-6gxq/GHSA-f897-62hf-6gxq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/hono",
+          "purl": "pkg:npm/%40modelcontextprotocol/hono"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.0.1"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-770"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-27T19:02:00Z",
+        "nvd_published_at": null,
+        "severity": "HIGH"
+       },
+       "details": "### Summary\nIn affected versions, MCP servers reachable over HTTP put no limit on the size of a POST body or on the number of messages in a JSON-RPC batch. Large requests could exhaust the server's memory, and one long batch could block it from serving anyone else. No credentials were needed, unless your application authenticates requests before they reach the SDK.\n\n### Am I affected?\nYes, if clients you do not fully trust can reach your server over Streamable HTTP. A body parser such as `express.json()` does not protect you, because it does not limit batch length. Servers that only use stdio are not affected.\n\nAffected versions:\n\n- `@modelcontextprotocol/sdk` 1.10.0 through 1.30.0\n- `@modelcontextprotocol/server` 2.0.0\n- `@modelcontextprotocol/node` 2.0.0\n- `@modelcontextprotocol/hono` 2.0.0\n\n### Fix\nUpgrade to:\n\n- 1.x: `@modelcontextprotocol/sdk` 1.30.1 or later\n- 2.x: `@modelcontextprotocol/server` 2.1.0, `@modelcontextprotocol/node` 2.1.0 and `@modelcontextprotocol/hono` 2.0.1 or later. Upgrade every one you have installed.\n\nBodies over 4 MiB now get `413`, and batches over 100 messages get `400`. If your clients send larger bodies, raise the new `maxRequestBodySize` option.\n\nIf you cannot upgrade yet, cap request body size in a reverse proxy.",
+       "id": "GHSA-f897-62hf-6gxq",
+       "modified": "2026-10-27T19:15:22.388698300Z",
+       "published": "2026-10-27T19:02:00Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-f897-62hf-6gxq"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2698"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/pull/2717"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/7b781ed4e25355a25d15974f3c76de81299694ed"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/a9f6eb709b85459d01e8f2a9e881fef2621756c1"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/1.30.1"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/@modelcontextprotocol/hono@2.0.1"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/@modelcontextprotocol/node@2.1.0"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/@modelcontextprotocol/server@2.1.0"
+        }
+       ],
+       "schema_version": "1.9.2",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "MCP TypeScript SDK: HTTP server transports and handlers did not limit request body size or JSON-RPC batch length"
+      },
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-rvq5-wwqv-78pq/GHSA-rvq5-wwqv-78pq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/sdk",
+          "purl": "pkg:npm/%40modelcontextprotocol/sdk"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "1.6.0"
+            },
+            {
+             "fixed": "1.32.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-rvq5-wwqv-78pq/GHSA-rvq5-wwqv-78pq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/server",
+          "purl": "pkg:npm/%40modelcontextprotocol/server"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.3.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-rvq5-wwqv-78pq/GHSA-rvq5-wwqv-78pq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/express",
+          "purl": "pkg:npm/%40modelcontextprotocol/express"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.0.2"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-rvq5-wwqv-78pq/GHSA-rvq5-wwqv-78pq.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "@modelcontextprotocol/server-legacy",
+          "purl": "pkg:npm/%40modelcontextprotocol/server-legacy"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.3.1"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-111771"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-863"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-20T19:43:36Z",
+        "nvd_published_at": null,
+        "severity": "MODERATE"
+       },
+       "details": "### Summary\nIn affected versions, the SDK's server-side bearer authentication had no way to check that a token was issued for your server (its audience). Where one authorization server issues tokens for several services, a valid token for another service was also accepted by your MCP server.\n\n### Am I affected?\nYes, if your HTTP server uses `requireBearerAuth()` or `verifyBearerToken()`, its authorization server also issues tokens for other services, and your `verifyAccessToken()` does not check the token's audience (`aud`) itself.\n\nAffected versions:\n\n- `@modelcontextprotocol/sdk` 1.6.0 through 1.31.0\n- `@modelcontextprotocol/server` 2.0.0 through 2.2.0\n- `@modelcontextprotocol/express` 2.0.0 through 2.0.1\n- `@modelcontextprotocol/server-legacy` 2.0.0 through 2.3.0\n\n### Fix\nUpgrade to:\n\n- 1.x: `@modelcontextprotocol/sdk` 1.32.0 or later\n- 2.x: `@modelcontextprotocol/server` 2.3.0 or later, together with `@modelcontextprotocol/express` 2.0.2 or later if you use it\n- `@modelcontextprotocol/server-legacy` 2.3.1 or later\n\n**Upgrading alone changes nothing.** The patched versions add an `expectedResource` setting that is off by default. To turn the check on, make both of these changes together:\n\n1. Pass the audience your authorization server puts in tokens for your server: `requireBearerAuth({ verifier, expectedResource: new URL('https://mcp.example.com/mcp') })`.\n2. Return the token's audience from `verifyAccessToken()` as `AuthInfo.resource`, also a `URL`.\n\nA token for another service then gets `401`. With only the first change, every request gets `401`.\n\nIf you cannot upgrade yet, reject any token whose `aud` does not include your server inside `verifyAccessToken()`. That closes the issue on every version.",
+       "id": "GHSA-rvq5-wwqv-78pq",
+       "modified": "2026-10-20T20:00:04.595309934Z",
+       "published": "2026-10-20T19:43:36Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-rvq5-wwqv-78pq"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/40f8f4e229d963cd7fd2890bda2aeebe7005299a"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/5a0724d14cf34a27a3b070224d2996cdd611df9f"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk/commit/5a1867390b91b8836f49af76c45427279f513325"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/modelcontextprotocol/typescript-sdk"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:N",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "MCP TypeScript SDK: Server bearer authentication accepted tokens issued for another service"
+      }
+     ]
+    },
+    {
+     "package": {
+      "name": "body-parser",
+      "version": "2.3.0",
+      "ecosystem": "npm"
+     },
+     "groups": [
+      {
+       "ids": [
+        "GHSA-27r3-jxmh-p828"
+       ],
+       "aliases": [
+        "CVE-2026-111181",
+        "GHSA-27r3-jxmh-p828"
+       ],
+       "max_severity": "7.5"
+      }
+     ],
+     "vulnerabilities": [
+      {
+       "affected": [
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-27r3-jxmh-p828/GHSA-27r3-jxmh-p828.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "body-parser",
+          "purl": "pkg:npm/body-parser"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "2.0.0"
+            },
+            {
+             "fixed": "2.4.0"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        },
+        {
+         "database_specific": {
+          "source": "https://github.com/github/advisory-database/blob/main/advisories/github-reviewed/2026/10/GHSA-27r3-jxmh-p828/GHSA-27r3-jxmh-p828.json"
+         },
+         "package": {
+          "ecosystem": "npm",
+          "name": "body-parser",
+          "purl": "pkg:npm/body-parser"
+         },
+         "ranges": [
+          {
+           "events": [
+            {
+             "introduced": "0"
+            },
+            {
+             "fixed": "1.20.9"
+            }
+           ],
+           "type": "SEMVER"
+          }
+         ]
+        }
+       ],
+       "aliases": [
+        "CVE-2026-111181"
+       ],
+       "database_specific": {
+        "cwe_ids": [
+         "CWE-248"
+        ],
+        "github_reviewed": true,
+        "github_reviewed_at": "2026-10-23T20:53:11Z",
+        "nvd_published_at": "2026-10-22T15:17:04Z",
+        "severity": "HIGH"
+       },
+       "details": "### Impact\n\nA single request can crash any application using `body-parser` with default options. When a request carries a `Content-Encoding` (for example `gzip`), `body-parser` pipes it into a decompression stream and, after reading the body, leaves that stream piped with no error listener. A payload of one valid compressed frame followed by trailing bytes decodes and the application responds normally, but the trailing bytes then reach the already-finished decoder, which emits an error that is re-thrown as an uncaught exception and terminates the process. No authentication or matching route is required, since parsing runs before routing.\n\n### Patches\n\nFixed in body-parser 2.4.0 and 1.20.9. Upgrade to one of these versions.\n\n### Workarounds\n\nPass `inflate: false` to the body-parser middleware if the application does not need to accept compressed request bodies. This rejects encoded requests before any decompression stream is created.",
+       "id": "GHSA-27r3-jxmh-p828",
+       "modified": "2026-10-23T21:00:06.131613693Z",
+       "published": "2026-10-23T20:53:11Z",
+       "references": [
+        {
+         "type": "WEB",
+         "url": "https://github.com/expressjs/body-parser/security/advisories/GHSA-27r3-jxmh-p828"
+        },
+        {
+         "type": "ADVISORY",
+         "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-111181"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/expressjs/body-parser/commit/1260c3845f54502a05a87594f09a334786bb34d7"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/expressjs/body-parser/commit/f7075eae3a84c3473ab4bf0a777da28db208e916"
+        },
+        {
+         "type": "WEB",
+         "url": "https://cna.openjsf.org/security-advisories.html"
+        },
+        {
+         "type": "PACKAGE",
+         "url": "https://github.com/expressjs/body-parser"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/expressjs/body-parser/releases/tag/1.20.9"
+        },
+        {
+         "type": "WEB",
+         "url": "https://github.com/expressjs/body-parser/releases/tag/v2.4.0"
+        }
+       ],
+       "schema_version": "1.9.0",
+       "severity": [
+        {
+         "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+         "type": "CVSS_V3"
+        }
+       ],
+       "summary": "body-parser vulnerable to Denial of Service via trailing bytes after a compressed request body"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "experimental_config": {
+  "licenses": {
+   "summary": false,
+   "allowlist": null
+  }
+ }
+}

@@ -1,0 +1,17 @@
+ INFO zizmor: 🌈 zizmor v1.33.1
+ INFO audit: zizmor: 🌈 completed ./.github/dependabot.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/caller-pins.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/claim-sweep.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/code-database-check.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/code-scan.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/env-check-drift.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/env-record.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/front-desk-add.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/iac-scan.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/nix-scan.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/org-sweep.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/osv-scan.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/pr-claim.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/release-tag.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/sbom-scan.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/self-test.yml
