@@ -44,6 +44,17 @@ accessibility, performance, reliability and cost run through it the same way.
 9. **The pipeline is measured too.** Each lane has a time budget. Its duration and
    cache hit rate are tracked like any other finding (see "Performance and cache
    efficiency").
+10. **Lockfiles are written by CI.** A person or agent edits the manifest. The intake
+    lane resolves it against the mirror, writes the lockfile, commits it signed and
+    attests it. A lockfile without that attestation is a finding (see "Lockfiles").
+11. **Generated outputs are derivations, not commits.** SBOMs, parsed lockfiles,
+    scan reports and dependency trees are outputs of a derivation keyed on their
+    inputs. They live in the cache and facto, never in the repo. The lockfile is the
+    one generated file that is committed, because it is an input (a pin), not a
+    report.
+12. **No installs during development.** A dev shell gets dependencies prebuilt from
+    the cache, built from the same lockfile CI uses. Nobody runs `npm install`,
+    `cargo fetch` or `deno install` locally (see "Development without installs").
 
 ## Stages
 
@@ -73,7 +84,12 @@ Builds and lockfiles resolve only from the mirror, so a lockfile entry that poin
 anywhere else is a finding (`lockfile-integrity`). The mirror is also the build
 cache: a package is fetched from upstream once and reused by every repo and runner.
 
-Concerns: `dependency-admission`.
+Intake also writes lockfiles. When a manifest changes, the intake lane resolves it
+against the mirror, commits the lockfile as the CI identity (signed) and attests it
+with `actions/attest-build-provenance`. The attestation subject is the lockfile's
+blob hash.
+
+Concerns: `dependency-admission`, `lockfile-provenance`.
 
 ### 1. push: the gateway
 
@@ -144,7 +160,10 @@ The build-time closure is already scanned at `pr`; the runtime closure needs the
 build. `tofu-plan` is plan only, reviewed, and never applied here. Fuzzing is
 time-boxed, parsers first. Benchmarks compare against the previous `main`.
 
-Concerns: `build`, `runtime-closure`, `image`, `build-provenance`, `tofu-plan`, `fuzzing`, `benchmarks`.
+Merge also builds each repo's dependency closure from its lockfile and pushes it to
+the binary cache. Dev shells use that closure (`dev-environment`).
+
+Concerns: `build`, `runtime-closure`, `image`, `build-provenance`, `tofu-plan`, `fuzzing`, `benchmarks`, `dev-environment`.
 
 ### 4. staging: the running app
 
@@ -254,6 +273,49 @@ An unchanged repo with an unchanged advisory snapshot is a cache hit, and a new
 advisory snapshot rescans everything, which is correct. To fit, tools must run fully
 offline (osv-scanner `--offline-vulnerabilities`, zizmor `--offline`). The outputs
 are reports that feed facto.
+
+The same rule covers every generated report, not only scans (rule 11). An SBOM, a
+parsed lockfile or a dependency tree is a derivation output: built once per input
+hash, read from the cache after that, and loaded into facto. Committing it would
+create a second copy that can drift from its inputs and has no provenance. Copies
+already committed to repos are listed by the census and removed.
+
+## Lockfiles
+
+A lockfile is the pin that every later stage trusts, so its origin has to be known.
+
+- **Every manifest that declares dependencies has a lockfile.** On 2026-12-03, 14
+  manifests had none:
+  - 9 JS/Deno manifests with dependencies: hooksmith `js/`, site `contract/`,
+    site-mcp, conformance-kit `gates/semantic/`, verify, bounded-tools-mcp,
+    synoptic, verbspec-mcp, verb-router;
+  - 5 flakes with no `flake.lock`: lima-devshell, brand, front-desk-scheduler,
+    verb-claude-md, yubikey. An unlocked flake re-resolves its inputs on every
+    evaluation.
+- **CI writes lockfiles** (rule 10, at `intake`). It never trusts a lockfile resolved
+  on a laptop.
+- **PR checks them** (`lockfile-integrity`):
+  - a lockfile must exist;
+  - every entry must resolve from the mirror;
+  - the lockfile's blob must carry the intake attestation.
+
+  A hand-edited lockfile fails. The check is static: it reads the lockfile and
+  queries the attestation API.
+
+## Development without installs
+
+The lockfile already names every dependency by hash, so the dependencies can be built
+as fixed-output derivations:
+
+- `importNpmLock` or `fetchNpmDeps` for npm;
+- `crane`'s vendored deps for Cargo;
+- a cached `DENO_DIR` for Deno.
+
+`merge` builds them and pushes them to the binary cache. A dev shell (`nix develop`,
+or direnv's `use flake`) then gets `node_modules`, the vendored crates and the Deno
+cache by downloading from that cache. Nothing installs, every machine gets the same
+bytes CI tested, and a new worktree is ready as soon as the download finishes. The
+shell's closure hit rate is part of `pipeline-performance`.
 
 ## Dependency updates
 
