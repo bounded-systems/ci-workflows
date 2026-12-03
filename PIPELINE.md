@@ -139,7 +139,7 @@ its intended tool:
 - per-language lint and type checks;
 - static accessibility linting.
 
-Concerns: `vulnerable-code-reachability`, `lockfile-integrity`, `dependency-policy`, `shell-scripts`, `container-files`, `nix-lint`, `lint-and-types`, `static-accessibility`.
+Concerns: `vulnerable-code-reachability`, `lockfile-integrity`, `dependency-policy`, `shell-scripts`, `container-files`, `nix-lint`, `lint-and-types`, `static-accessibility`, `syntax-trees`.
 
 Being retired as duplicates:
 
@@ -194,11 +194,9 @@ cached database without a rebuild. Only `scip`, the findings and the metrics are
 loaded into facto (`code-graph`, below); the trees stay in the binary cache and are
 read on demand.
 
-Generalized ASTs were considered and not adopted as the stored form: Semgrep's
-generic AST is internal to Semgrep, Babelfish UAST is abandoned, srcML covers few
-languages, and OMG ASTM has no maintained tools. A code property graph (Joern,
-Fraunhofer AISEC) duplicates what `codeql-db` already gives. SCIP is the
-cross-language layer because it is a published schema with maintained indexers.
+SCIP is the default cross-language layer because it is a published schema with
+maintained indexers. The other forms are not ruled out: each is an experiment (see
+"Code structure: what needs a build, and how often").
 
 A deploy is not part of merge. It is a separate dispatched run that mints a
 short-lived token only after a passkey ceremony (`deploy-authorization`).
@@ -419,6 +417,53 @@ Decisions recorded with baselines on 2026-12-03:
 | Required-baseline lanes on every PR (.github#423) | dependency-vulnerabilities coverage | 5 repos missing (private) |
 | No builds at `pr` | build-in-pr count | 16 (heuristic) |
 | Lockfiles written by CI | manifests without a lockfile | 14 |
+
+## Code structure: what needs a build, and how often
+
+Most code structure needs no build. What a tool needs decides the earliest stage it
+can run at, and its cost decides how often. Expensive tools are welcome: they run
+sometimes, not on every change (Bobby, 2026-12-03).
+
+**What each tool needs:**
+- **Source only.** Parsing reads files and nothing else, so it is static analysis
+  and may run at `pr` on the changed files. This covers tree-sitter, the native
+  parsers (syn, Python `ast`, `go/ast`, oxc), Semgrep's generic AST
+  (`semgrep --dump-ast`), and Joern's and Fraunhofer AISEC's CPG frontends, which
+  are built to read code that has not been compiled.
+- **Resolved dependencies, no compile.** Type information needs the dependencies
+  present, but not built: `go/types`, the TypeScript type checker, and the SCIP
+  indexers (rust-analyzer also runs build scripts and proc macros). These run at
+  `pr` only when the lockfile's dependency closure is already in the binary cache
+  (`dev-environment`); otherwise at `merge`.
+- **No build for most languages.** CodeQL's `build-mode: none` covers JavaScript and
+  TypeScript, Python, Ruby, Java, C# and Rust.
+- **Build.** CodeQL for Go (and C/C++ at full accuracy) traces the compiler, so it
+  runs inside the build derivation at `merge`. Kythe's extractors hook the compiler
+  in the same way. Most Glean indexers read a build or a compilation database.
+
+**How often:**
+
+| Cadence | What | Why |
+|---|---|---|
+| **every PR, changed files** | tree-sitter `cst`, native `ast` | seconds; source only (`syntax-trees`) |
+| **every merge** | `scip`, CodeQL extraction where a build happens anyway | needs dependencies or the build |
+| **weekly** | CodeQL queries over the cached databases (`code-dataflow`) | minutes per repo |
+| **monthly, or on demand** | experiments below; full-symbol `scip`; Joern CPG | expensive; measured before promoted |
+
+**Experiments.** Each one gets a facto `Decision` with the metric it should move,
+and a dispatch-only workflow that runs it over three sample repos (TypeScript,
+Python, Rust) and writes lane-metrics records:
+
+| Experiment | Question | Promoted when |
+|---|---|---|
+| **Joern CPG** | does a code property graph loaded into facto answer reachability questions CodeQL's database cannot share | it finds a flow, or answers a cross-repo query, that CodeQL or SCIP misses |
+| **Fraunhofer AISEC CPG** | same question; Java/Kotlin library and a Neo4j export | as above, at lower cost than Joern |
+| **Semgrep generic AST to GASTM** | Semgrep's generic AST (open source, in semgrep-core) already is a generic AST for ~30 languages; export it into an OMG GASTM-shaped schema | the export keeps enough to rebuild a native tree's structure for 3 languages |
+| **GASTM to Semgrep** | the opposite: GASTM as the input Semgrep-style patterns match against | only if the first export works; likely not worth a second matcher |
+| **SCIP everything** | all symbols, not only exported ones | rows, load and query time stay in budget |
+| **Kythe** | cross-references through compiler extractors | it resolves references SCIP leaves unresolved |
+| **Glean** | Meta's fact store and Angle queries beside facto | a query facto cannot express |
+| **srcML** | XML trees for C, C++, C#, Java | a repo in those languages appears |
 
 ## Caching: scans as derivations
 
