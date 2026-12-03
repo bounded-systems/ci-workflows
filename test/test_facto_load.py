@@ -89,11 +89,13 @@ class Loader(unittest.TestCase):
         for key in ("queue_s", "cache"):
             self.assertTrue(all(key not in r["props"] for r in runs.values()), key)
         self.assertEqual(runs["code-scan.semgrep"]["props"]["outcome"], "downgraded")
+        self.assertEqual(runs["org-sweep.gitleaks"]["props"]["outcome"], "finding")
+        self.assertNotIn("tool-failure", {r["props"]["outcome"] for r in runs.values()})
 
     def test_org_sweep_names_the_org_not_a_repo_vertex(self):
         run = next(v for v in self.by_label("LaneRun") if v["props"]["lane"] == "org-sweep")
         self.assertNotIn(f"repo:{run['props']['repo']}", self.v)
-        self.assertIn("repo:bounded-systems/hooksmith", self.v)
+        self.assertIn("repo:bounded-systems/desk", self.v)
 
     def test_every_finding_is_found_by_a_lane_run(self):
         findings = self.by_label("Finding")
