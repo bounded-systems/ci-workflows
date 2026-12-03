@@ -75,6 +75,29 @@ jobs:
       report-only: true
       grace-expires: "2027-02-28"
 
+  # The skip-if-missing path of nix-scan end to end: a flake with no default package, the
+  # lane skips with a notice and succeeds (no SBOM, no scan, so no grace is needed). The
+  # decision itself, and that a named-but-missing output or a broken evaluation never skips,
+  # is pinned against real Nix error text by test/test_nix_scan_missing_output.py (the
+  # `nix-scan-missing` job below).
+  nix-scan-skip:
+    uses: ./.github/workflows/nix-scan.yml
+    with:
+      flake-output: ./test/fixtures/nix-scan-missing/nodefault#packages.x86_64-linux.default
+      skip-if-missing: true
+
+  nix-scan-missing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
+        with:
+          github_access_token: ${{ github.token }}
+      - name: nix-scan missing output vs broken evaluation, against real fixture flakes
+        run: python3 test/test_nix_scan_missing_output.py
+
   # Runs iac-scan end to end against test/fixtures/iac, a small module with DELIBERATE
   # findings (an open security group for Trivy, an unused variable for TFLint): proves the
   # pinned Trivy/TFLint digests still match upstream, the tools run, and the findings path
