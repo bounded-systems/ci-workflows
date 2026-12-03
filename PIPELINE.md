@@ -101,7 +101,12 @@ backstop: `--no-verify`, the web UI and unconfigured machines bypass it, so the
 owner of `committed-secrets` stays `code-scan` at `pr`. GitHub push protection
 covers public repos as well.
 
-Concerns: `secrets-at-push`.
+The gateway is only as good as the paths that go through it. Fleet tools that push
+with hooks disabled (`hook-bypass`) have to call it themselves. Commits are signed
+where they are made (`commit-signing`), so an unsigned commit is refused at the
+push instead of found at merge.
+
+Concerns: `secrets-at-push`, `hook-bypass`, `commit-signing`.
 
 ### 2. pr: static analysis
 
@@ -166,7 +171,18 @@ time-boxed, parsers first. Benchmarks compare against the previous `main`.
 Merge also builds each repo's dependency closure from its lockfile and pushes it to
 the binary cache. Dev shells use that closure (`dev-environment`).
 
-Concerns: `build`, `runtime-closure`, `image`, `build-provenance`, `tofu-plan`, `fuzzing`, `benchmarks`, `dev-environment`.
+The build is also when the code's structure is cheapest to capture
+(`code-database`). The compiler already parses everything, so a CodeQL database is
+extracted during that build (CodeQL reads source as the compiler sees it; it
+cannot analyze a finished binary). A tree-sitter AST is emitted next to it. Both are
+derivation outputs keyed on the source. The weekly `code-dataflow` queries, Semgrep
+and facto read them instead of parsing again, and a new query pack reruns over every
+cached database without a rebuild.
+
+A deploy is not part of merge. It is a separate dispatched run that mints a
+short-lived token only after a passkey ceremony (`deploy-authorization`).
+
+Concerns: `build`, `runtime-closure`, `image`, `build-provenance`, `tofu-plan`, `fuzzing`, `benchmarks`, `dev-environment`, `code-database`, `deploy-authorization`.
 
 ### 4. staging: the running app
 
@@ -187,7 +203,11 @@ org's settings and rulesets, and Neon. They are read-only and raise alerts. Rule
 are deployed as code, so any drift between the declared and live settings is a
 finding.
 
-Concerns: `cloud-posture`, `saas-posture`.
+Secrets are part of the live accounts. Each one is minted by an agent from
+1Password, never printed, and carries an owner and a rotation date. A deploy that
+names a secret its environment lacks is caught before it runs (`secret-provisioning`).
+
+Concerns: `cloud-posture`, `saas-posture`, `secret-provisioning`.
 
 ### 6. runtime: production, observed while it runs
 

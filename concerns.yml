@@ -44,6 +44,18 @@ concerns:
     # A backstop, not the owner of committed-secrets: --no-verify, the web UI and
     # unconfigured machines bypass it, and code-scan at pr catches those.
 
+  - concern: hook-bypass
+    stage: push
+    domain: security
+    status: planned
+    plan: fleet push tooling calls the push gateway itself instead of disabling hooks (home tools/land.sh and bin/decision-executor push with core.hooksPath=/dev/null); a census of push paths finds the rest
+
+  - concern: commit-signing
+    stage: push
+    domain: supply-chain
+    status: planned
+    plan: every commit is signed where it is made (ssh signing from home-manager, agents included); the org ruleset requires signatures so an unsigned commit is refused at merge rather than discovered there (hooksmith#159 was blocked by this)
+
   # --- pr: static analysis only, no build ----------------------------------------------
   - concern: dependency-vulnerabilities
     owner: sbom-scan.yml
@@ -201,6 +213,18 @@ concerns:
     status: planned
     plan: main builds each repo's dependency closure from its lockfile as fixed-output derivations (importNpmLock, crane vendored deps, a DENO_DIR) and pushes it to the binary cache; dev shells download it, nothing installs locally
 
+  - concern: code-database
+    stage: merge
+    domain: quality
+    status: planned
+    plan: the build also emits the code's structure as derivation outputs keyed on the source - a CodeQL database (extracted while the compiler runs, so compiled languages need no second build) and a tree-sitter AST (git-ast); cached, and read by code-dataflow, semgrep and facto instead of each re-parsing
+
+  - concern: deploy-authorization
+    stage: merge
+    domain: security
+    status: active
+    plan: a deploy is a separate dispatched run that mints a short-lived token only after a passkey (Face ID) ceremony at keeper.bounded.tools; merge never deploys (infra deploy lanes)
+
   # --- staging: the running app --------------------------------------------------------
   - concern: dast
     stage: staging
@@ -237,7 +261,13 @@ concerns:
     stage: live
     domain: security
     status: planned
-    plan: GitHub org/repo settings drift (rulesets-as-code drift check)
+    plan: GitHub org/repo settings drift (rulesets-as-code drift check), including the org code-security configuration ("Bounded baseline", 306652), which is set by API today and is not yet declared as code
+
+  - concern: secret-provisioning
+    stage: live
+    domain: security
+    status: planned
+    plan: every deploy secret is minted by an agent process into its environment from 1Password, never printed, with an owner and a rotation date recorded in facto; a secret a deploy names but the environment lacks is a finding before the deploy runs (trips-relay DEADMAN_PING_URL, 2026-12-03)
 
   # --- runtime: production, observed while it runs -------------------------------------
   - concern: liveness
@@ -276,7 +306,7 @@ concerns:
     stage: scheduled
     domain: security
     status: planned
-    plan: weekly CodeQL (security-extended queries) per language, run by a ci-workflows lane over every org repo; findings into facto
+    plan: weekly CodeQL (security-extended queries) per language over every org repo, run against the cached code-database from merge (no rebuild; a new query pack reruns over every cached database); findings into facto
     # Not a duplicate of code-bug-patterns: Semgrep at pr matches patterns within a
     # file, while CodeQL tracks taint across functions and files. It left pr
     # (2026-12-03) because it takes minutes and needs a build for compiled languages.
