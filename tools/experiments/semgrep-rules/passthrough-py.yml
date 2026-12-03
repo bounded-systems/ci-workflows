@@ -1,0 +1,13 @@
+# Equivalent of tools/experiments/patterns/param-passthrough.json for Python: a def or a
+# lambda whose parameter is passed directly to a call in its body.
+rules:
+  - id: passthrough-py
+    languages: [python]
+    severity: INFO
+    message: function passes its parameter on to another call
+    pattern-either:
+      - pattern: |
+          def $F(..., $P, ...):
+              <... $G(..., $P, ...) ...>
+      - pattern: |
+          lambda ..., $P, ...: <... $G(..., $P, ...) ...>

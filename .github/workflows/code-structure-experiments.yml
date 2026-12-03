@@ -1,0 +1,127 @@
+name: code-structure-experiments
+
+# The experiments in PIPELINE.md "Code structure: what needs a build, and how often"
+# (Experiments table). Dispatch and a monthly schedule only: these tools are expensive and
+# are measured before they are promoted, so they never run on a pull request.
+#
+# Every experiment is its own job and its own artifact. Each artifact holds the tool's
+# outputs and a measurement.json: tool, version, seconds, files read, output size, and the
+# answer to the experiment's question, per subject.
+#
+# Subjects (tools/experiments/subjects.py): the code-database fixtures (ts, py, go; the ts
+# and py ones plant a cross-file command-injection flow) and three public bounded-systems
+# repos pinned by commit, one per language: TypeScript synoptic, Python ci-workflows, Rust
+# toolpath.
+#
+# REPORT-ONLY. A finding, a flow that is not found, or a language a tool does not support
+# is an answer and is written to the measurement, never a failure. Only a tool or install
+# failure fails a job, and only that job (fail-fast is off, jobs share nothing).
+#
+# SAME SUPPLY-CHAIN POLICY AS code-scan.yml: the only `uses:` are first-party actions/*
+# pinned by full SHA; Joern is a release archive pinned by version + sha256; Semgrep is the
+# container image pinned by digest, the same one code-scan.yml runs.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 5 1 * *" # monthly, the 1st at 05:23 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  joern:
+    name: Joern CPG
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pinned the way code-scan.yml pins actionlint: version + sha256 of the release
+      # asset, verified before anything is unpacked. The sha256 is the digest GitHub
+      # publishes for joern-cli-linux-x86_64.zip on the v4.0.695 release
+      # (`gh api repos/joernio/joern/releases/tags/v4.0.695`, asset `digest`) and is
+      # checked again by sha256sum here. Re-derive it on every bump. Joern 4 needs JDK 21,
+      # which the runner image carries (JAVA_HOME_21_X64).
+      - name: Install Joern v4.0.695 (digest-pinned)
+        env:
+          JOERN_VERSION: v4.0.695
+          JOERN_SHA256: 2c5eb76da504927a9e82ec20c4f2f2adc8536d36e03258e694c751e35c2c97ae
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "${RUNNER_TEMP}/joern-cli.zip" \
+            "https://github.com/joernio/joern/releases/download/${JOERN_VERSION}/joern-cli-linux-x86_64.zip"
+          echo "${JOERN_SHA256}  ${RUNNER_TEMP}/joern-cli.zip" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/joern"
+          unzip -q "${RUNNER_TEMP}/joern-cli.zip" -d "${RUNNER_TEMP}/joern"
+          rm "${RUNNER_TEMP}/joern-cli.zip"
+          echo "${RUNNER_TEMP}/joern/joern-cli" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=${JAVA_HOME_21_X64}" >> "$GITHUB_ENV"
+          echo "${JAVA_HOME_21_X64}/bin" >> "$GITHUB_PATH"
+          echo "JOERN_VERSION=${JOERN_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Prepare subjects
+        run: python3 tools/experiments/subjects.py prepare "${RUNNER_TEMP}/subjects"
+
+      - name: Run Joern over every subject (parse, export, counts, flow query)
+        run: python3 tools/experiments/run_joern.py "${RUNNER_TEMP}/subjects" joern-out
+
+      - name: Upload Joern outputs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: experiment-joern-cpg
+          path: joern-out
+          if-no-files-found: warn
+
+  semgrep-gastm:
+    name: Semgrep generic AST to GASTM, and back
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare subjects
+        run: python3 tools/experiments/subjects.py prepare "${RUNNER_TEMP}/subjects"
+
+      # semgrep/semgrep:1.188.0, the image code-scan.yml pins. `show dump-ast --json` and
+      # `scan --config <local file>` need no network, so no rules are fetched.
+      - name: Dump Semgrep's generic AST, map to GASTM, match GASTM patterns
+        env:
+          SEMGREP_VERSION: 1.188.0
+          SEMGREP_IMAGE: semgrep/semgrep@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
+        run: python3 tools/experiments/run_semgrep_ast.py "${RUNNER_TEMP}/subjects" semgrep-out
+
+      - name: Upload Semgrep and GASTM outputs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: experiment-semgrep-gastm
+          path: semgrep-out
+          if-no-files-found: warn
+
+  aisec-cpg:
+    name: Fraunhofer AISEC CPG
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Looks for a released CLI or runnable jar and records what it finds. See the
+      # script's docstring for why it does not build the project from source.
+      - name: Check the release for a headless-runnable artifact
+        run: python3 tools/experiments/run_aisec.py aisec-out
+
+      - name: Upload AISEC measurement
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: experiment-aisec-cpg
+          path: aisec-out
+          if-no-files-found: warn

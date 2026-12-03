@@ -1,0 +1,11 @@
+{
+  "kind": "FunctionCallExpression",
+  "calledFunction": {
+    "kind": "QualifiedIdentifierReference",
+    "member": {"kind": "IdentifierReference", "name": "re:^(exec|execSync|execFile|execFileSync|spawn|spawnSync|system|run|call|check_call|check_output|Popen)$"}
+  },
+  "actualParams": [
+    {"kind": "ActualParameterExpression", "expression": {"kind": "!*Literal"}},
+    "..."
+  ]
+}

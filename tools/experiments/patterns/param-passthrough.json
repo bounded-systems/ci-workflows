@@ -1,0 +1,10 @@
+{
+  "kind": "FunctionDefinition",
+  "formalParameters": ["...", {"kind": "FormalParameterDefinition", "name": "$P"}, "..."],
+  "body": {
+    "$contains": {
+      "kind": "FunctionCallExpression",
+      "actualParams": ["...", {"kind": "ActualParameterExpression", "expression": {"kind": "IdentifierReference", "name": "$P"}}, "..."]
+    }
+  }
+}

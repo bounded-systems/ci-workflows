@@ -1,0 +1,14 @@
+{
+  "kind": "CompilationUnit",
+  "language": "python",
+  "body": [
+    {"kind": "FunctionDefinition", "name": "fixed", "formalParameters": [{"kind": "FormalParameterDefinition", "name": "x"}],
+     "body": [{"kind": "ExpressionStatement", "expression": {"kind": "FunctionCallExpression",
+        "calledFunction": {"kind": "QualifiedIdentifierReference", "qualifier": {"kind": "IdentifierReference", "name": "os"}, "member": {"kind": "IdentifierReference", "name": "system"}},
+        "actualParams": [{"kind": "ActualParameterExpression", "expression": {"kind": "StringLiteral", "value": "ls"}}]}}]},
+    {"kind": "FunctionDefinition", "name": "unrelated", "formalParameters": [{"kind": "FormalParameterDefinition", "name": "y"}],
+     "body": [{"kind": "ExpressionStatement", "expression": {"kind": "FunctionCallExpression",
+        "calledFunction": {"kind": "IdentifierReference", "name": "print"},
+        "actualParams": [{"kind": "ActualParameterExpression", "expression": {"kind": "IdentifierReference", "name": "z"}}]}}]}
+  ]
+}

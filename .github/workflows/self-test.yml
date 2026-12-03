@@ -229,6 +229,10 @@ jobs:
       # Same bash -e triage check for the scheduled org-sweep lane (ci-workflows#61).
       - name: org-sweep triage under bash -e
         run: python3 test/test_org_sweep_posture.py
+      # The Semgrep-AST-to-GASTM mapper and the GASTM pattern matcher used by the
+      # code-structure experiments (code-structure-experiments.yml).
+      - name: GASTM mapper and matcher
+        run: python3 test/test_gastm_experiments.py
       # The pure half of the caller-pin reconciler: extraction and classification.
       # The census itself needs the network and the org, so it lives in
       # caller-pins.yml — but the rule that a stale pin is a VALID commit, and that
