@@ -1,0 +1,13 @@
+# One rule for both languages: the call shape is the same in Python and TypeScript, so the
+# Semgrep pattern text is shared. Equivalent of tools/experiments/patterns/exec-call-nonliteral.json.
+rules:
+  - id: exec-nonliteral-shared
+    languages: [python, typescript]
+    severity: INFO
+    message: exec or subprocess call with a non-literal first argument
+    patterns:
+      - pattern: $M.$F($X, ...)
+      - metavariable-regex:
+          metavariable: $F
+          regex: "^(exec|execSync|execFile|execFileSync|spawn|spawnSync|system|run|call|check_call|check_output|Popen)$"
+      - pattern-not: $M.$F("...", ...)

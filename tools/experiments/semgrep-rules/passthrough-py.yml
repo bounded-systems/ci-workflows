@@ -1,0 +1,13 @@
+# Equivalent of tools/experiments/patterns/param-passthrough.json for Python: a def whose
+# parameter is passed directly to a call in its body. A lambda alternative
+# (`lambda ..., $P, ...: ...`) is not a valid Semgrep pattern in 1.188.0 (parse error), so
+# lambdas are not covered here; the GASTM pattern covers them because a lambda is a
+# FunctionDefinition.
+rules:
+  - id: passthrough-py
+    languages: [python]
+    severity: INFO
+    message: function passes its parameter on to another call
+    pattern: |
+      def $F(..., $P, ...):
+          <... $G(..., $P, ...) ...>

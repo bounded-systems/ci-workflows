@@ -229,6 +229,10 @@ jobs:
       # Same bash -e triage check for the scheduled org-sweep lane (ci-workflows#61).
       - name: org-sweep triage under bash -e
         run: python3 test/test_org_sweep_posture.py
+      # The Semgrep-AST-to-GASTM mapper and the GASTM pattern matcher used by the
+      # code-structure experiments (code-structure-experiments.yml).
+      - name: GASTM mapper and matcher
+        run: python3 test/test_gastm_experiments.py
       # The lane-metrics records: shape, parsers over stored lane-raw fixtures, and that the
       # lanes' stamp steps derive nothing and never gate a lane. Then the facto loader over the same.
       - name: lane-metrics records

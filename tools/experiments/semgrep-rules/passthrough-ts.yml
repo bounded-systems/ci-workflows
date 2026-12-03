@@ -1,0 +1,18 @@
+# Equivalent of tools/experiments/patterns/param-passthrough.json for TypeScript: a
+# function declaration or an arrow function (block or expression body).
+rules:
+  - id: passthrough-ts
+    languages: [typescript]
+    severity: INFO
+    message: function passes its parameter on to another call
+    pattern-either:
+      - pattern: |
+          function $F(..., $P, ...) {
+            <... $G(..., $P, ...) ...>
+          }
+      - pattern: |
+          (..., $P, ...) => {
+            <... $G(..., $P, ...) ...>
+          }
+      - pattern: |
+          (..., $P, ...) => <... $G(..., $P, ...) ...>
