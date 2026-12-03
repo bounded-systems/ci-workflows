@@ -19,6 +19,12 @@ name: nix-scan
 # artifact. A later POST-MERGE stage (out of scope for this lane) is where the RUNTIME
 # closure of the built artifact gets scanned.
 #
+# MISSING OUTPUT: by default a `flake-output` that the flake does not provide fails the
+# lane. With `skip-if-missing: true` (the baseline's "auto" mode) it instead succeeds with
+# a notice and scans nothing. The "Resolve flake output" step decides: it skips only when
+# Nix says the flake "does not provide attribute"; any other evaluation error is left for
+# the scan step to fail on.
+#
 # Lockfile walkers (osv-scan.yml, sbom-scan.yml) cannot see a Nix closure: the packages
 # are store paths, not entries in a lockfile. sbomnix (nix-community/sbomnix) reads the
 # closure itself and emits a CycloneDX SBOM; its `vulnxscan` then scans that closure
@@ -59,6 +65,15 @@ on:
           build-time closure is scanned.
         type: string
         required: true
+      skip-if-missing:
+        description: >-
+          Skip the lane, with a notice, when the flake does not provide `flake-output`
+          (no SBOM, no scan, not a finding). Only that one condition skips: any other
+          evaluation error (syntax error, failed import, throw) still fails hard. Default
+          false, so a caller that names an output on purpose still fails when it is
+          missing. baseline.yml sets it only when its `flake-output` is left empty.
+        type: boolean
+        default: false
       report-only:
         description: >-
           Downgrade VULNERABILITY findings from a hard failure to a warning. This is an
@@ -96,6 +111,35 @@ jobs:
         with:
           github_access_token: ${{ github.token }}
 
+      # Does the flake provide the output at all? Probes the attribute without forcing it
+      # (`--apply` that ignores its argument), so a missing attribute is told apart from an
+      # attribute that exists but does not evaluate. Only the Nix message "does not provide
+      # attribute", and only with skip-if-missing, skips. Every other probe failure sets
+      # skip=false and the scan step below evaluates again and fails hard on the real error.
+      - name: Resolve flake output (skip only when absent and allowed)
+        id: resolve
+        env:
+          FLAKE_OUTPUT: ${{ inputs.flake-output }}
+          SKIP_IF_MISSING: ${{ inputs.skip-if-missing }}
+        run: |
+          set -uo pipefail
+          probe="$(nix eval --raw "${FLAKE_OUTPUT}" --apply 'x: "present"' 2>&1)" && {
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          if [ "${SKIP_IF_MISSING}" = "true" ] && printf '%s\n' "${probe}" | grep -q 'does not provide attribute'; then
+            out="${RUNNER_TEMP}/nix-scan"
+            mkdir -p "${out}"
+            echo "flake-output '${FLAKE_OUTPUT}' is not provided by this flake; nix-scan skipped" > "${out}/skipped.txt"
+            # lane-metrics reads "na" as not applicable, so a skip is not recorded as a scan.
+            echo "na" > "${out}/vulnxscan.rc"
+            echo "::notice::nix-scan skipped: this flake does not provide '${FLAKE_OUTPUT}', so there is nothing to scan (not a finding). To scan another output, set 'flake-output' on the baseline call, e.g. '.#packages.x86_64-linux.myapp'."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          exit 0
+
       # The scan itself. The tool is pinned by NIXPKGS COMMIT, not by a tag or branch: the
       # `rev` is a full commit hash and `narHash` is the SHA-256 of the fetched source
       # tree, so a rewritten or substituted tarball is refused by Nix. That commit
@@ -113,6 +157,7 @@ jobs:
       # findings are read from its CSV report in the triage step, not from the exit code.
       - name: Evaluate and scan the build-time closure, no build (sbomnix + vulnxscan)
         id: scan
+        if: ${{ steps.resolve.outputs.skip != 'true' }}
         env:
           NIXPKGS_REF: github:NixOS/nixpkgs/c555305170f8bdcc9d420912c04cdf3d6d61d08c?narHash=sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io%3D
           FLAKE_OUTPUT: ${{ inputs.flake-output }}
@@ -165,6 +210,7 @@ jobs:
 
       - name: Triage results
         id: triage
+        if: ${{ steps.resolve.outputs.skip != 'true' }}
         env:
           VULNX_RC: ${{ steps.scan.outputs.rc }}
           REPORT: ${{ runner.temp }}/nix-scan/vulns.csv

@@ -14,7 +14,8 @@ name: baseline
 #              the same as required-baseline)
 #   code-scan  gitleaks, Semgrep, zizmor, actionlint
 #   iac-scan   only when the repo has tracked *.tf files
-#   nix-scan   only when the PR touches *.nix or flake.lock
+#   nix-scan   only when the PR touches *.nix or flake.lock; skips with a notice when the
+#              flake has no packages.x86_64-linux.default (auto mode, `flake-output` empty)
 #
 # REPORT-ONLY, always: findings are warnings, never a block (a personal repo has no
 # required checks to block on). Tool and network failures still fail hard, as in every
@@ -33,12 +34,14 @@ on:
     inputs:
       flake-output:
         description: >-
-          Flake output nix-scan evaluates when the PR touches *.nix or flake.lock, e.g.
-          `.#packages.x86_64-linux.default`. It is evaluated, never built. A repo whose
-          flake lacks this output must set its own, or nix-scan fails hard (a tool
-          failure, not a finding).
+          Flake output nix-scan evaluates when the PR touches *.nix or flake.lock. It is
+          evaluated, never built. Empty (the default) is "auto": scan
+          `.#packages.x86_64-linux.default` if the flake provides it, and skip with a
+          notice if it does not. Set it, e.g. `.#packages.x86_64-linux.myapp`, to scan a
+          specific output; a named output that is missing then fails hard (a tool failure,
+          not a finding). In either mode an evaluation error also fails hard.
         type: string
-        default: ".#packages.x86_64-linux.default"
+        default: ""
       grace-expires:
         description: >-
           Optional YYYY-MM-DD after which the lanes stop treating findings as warnings.
@@ -126,6 +129,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/nix-scan.yml
     with:
-      flake-output: ${{ inputs.flake-output }}
+      flake-output: ${{ inputs.flake-output || '.#packages.x86_64-linux.default' }}
+      skip-if-missing: ${{ inputs.flake-output == '' }}
       report-only: true
       grace-expires: ${{ inputs.grace-expires }}

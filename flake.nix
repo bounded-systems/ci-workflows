@@ -136,6 +136,7 @@
           PATH=${pkgs.gitMinimal}/bin:$PATH ${pkgs.python3}/bin/python3 test/test_scan_posture.py
           ${pkgs.python3}/bin/python3 test/test_lane_posture.py
           ${pkgs.python3}/bin/python3 test/test_nix_scan_posture.py
+          ${pkgs.python3}/bin/python3 test/test_nix_scan_missing_output.py
           touch $out
         '';
 
