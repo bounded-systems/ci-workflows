@@ -17,11 +17,11 @@ jobs:
           $d semgrep show --help 2>&1 | head -30 || true
           $d semgrep show dump-ast --help 2>&1 | head -40 || true
           mkdir -p out
-          $d semgrep show dump-ast --lang python --json py/helpers/shell.py > out/py.json 2> out/py.err || echo rc=$?
-          $d semgrep show dump-ast --lang python py/helpers/shell.py > out/py.txt 2>> out/py.err || echo rc=$?
-          $d semgrep show dump-ast --lang ts --json ts/src/shell.ts > out/ts.json 2> out/ts.err || echo rc=$?
-          $d semgrep show dump-ast --lang go --json go/main.go > out/go.json 2> out/go.err || echo rc=$?
-          $d semgrep show dump-ast --lang rust --json /dev/null > out/rs.json 2> out/rs.err || echo rc=$?
+          $d semgrep show dump-ast --json python py/helpers/shell.py > out/py.json 2> out/py.err || echo rc=$?
+          $d semgrep show dump-ast python py/helpers/shell.py > out/py.txt 2>> out/py.err || echo rc=$?
+          $d semgrep show dump-ast --json typescript ts/src/shell.ts > out/ts.json 2> out/ts.err || echo rc=$?
+          $d semgrep show dump-ast --json go go/main.go > out/go.json 2> out/go.err || echo rc=$?
+          $d semgrep show dump-ast --json rust go/main.go > out/rs.json 2> out/rs.err || echo rc=$?
           head -c 3000 out/py.json; echo; head -c 1500 out/py.txt; echo; head -c 600 out/ts.json; cat out/*.err | head -20
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
