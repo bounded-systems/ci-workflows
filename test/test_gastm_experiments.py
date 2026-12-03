@@ -92,6 +92,15 @@ class MatcherTest(unittest.TestCase):
         tree = json.loads((FIX / "literal-and-unrelated.gastm.json").read_text())
         self.assertEqual(matcher.find(pattern("param-passthrough.json"), tree), [])
 
+    def test_operator_argument_is_not_a_direct_pass(self):
+        # `run_shell("make " + target)`: Semgrep prints `+` as Call(Special(Op Plus)); it must
+        # become a BinaryExpression, so `target` is not a direct argument of run_shell.
+        for lang, name in (("python", "py-jobs.dump.json"), ("typescript", "ts-jobs.dump.json")):
+            tree, stats = mapper.convert(dump(name), lang)
+            self.assertIn("BinaryExpression", kinds(tree))
+            self.assertNotIn("Special", stats["unmapped_constructors"])
+            self.assertEqual(matcher.find(pattern("param-passthrough.json"), tree), [])
+
     def test_list_ellipsis_matches_any_run(self):
         m = matcher.match(["a", "...", "d"], ["a", "b", "c", "d"], {})
         self.assertEqual(len(list(m)), 1)

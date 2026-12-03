@@ -40,11 +40,11 @@ LITERALS = {
     "Atom": ("StringLiteral", "partial"),
 }
 EXPRS = {
-    "L", "N", "IdSpecial", "Call", "DotAccess", "Assign", "AssignOp", "ArrayAccess",
+    "L", "N", "Special", "IdSpecial", "DeRef", "Call", "DotAccess", "Assign", "AssignOp", "ArrayAccess",
     "Container", "Conditional", "Cast", "New", "Lambda", "Await", "Yield", "Ellipsis",
     "DeepEllipsis", "Comprehension", "Record", "Constructor", "Xml", "Seq", "SliceAccess",
     "Alias", "LetPattern", "TypedMetavar", "ParenExpr", "OtherExpr", "StmtExpr",
-    "RawExpr", "Ref", "DotAccessEllipsis", "Spread", "Throw", "Resolved",
+    "RawExpr", "Ref", "DotAccessEllipsis", "Spread", "Resolved",
 }
 STMTS = {
     "ExprStmt", "Block", "If", "While", "DoWhile", "For", "Switch", "Return", "Continue",
@@ -232,7 +232,16 @@ class Mapper:
             return {"kind": kind, "value": self.literal_text(lv[1]) if lv else None}
         if ctor == "N":
             return self.name_ref(v)
-        if ctor == "IdSpecial":
+        if ctor in ("Ref", "DeRef"):
+            self.count(ctor, "clean")  # GASTM UnaryOperator AddressOf / Deref
+            ex, _ = self.children(v)
+            return {"kind": "UnaryExpression", "operator": "AddressOf" if ctor == "Ref" else "Deref",
+                    "operand": ex[0] if ex else None}
+        if ctor in ("Constructor", "Record"):
+            self.count(ctor, "partial")  # struct literal / object literal: field names stay in children
+            ex, _ = self.children(v)
+            return {"kind": "AggregateExpression", "aggregate": ctor, "children": ex}
+        if ctor in ("Special", "IdSpecial"):
             self.count(ctor, "partial")
             sp = variant(v[0]) if isinstance(v, list) and v else None
             return {"kind": "IdentifierReference", "name": (sp[0] if sp else v[0]), "special": True}
@@ -301,7 +310,7 @@ class Mapper:
     def call(self, v):
         callee, args = v[0], v[1]
         cv = variant(callee)
-        if cv and cv[0] == "IdSpecial":
+        if cv and cv[0] in ("Special", "IdSpecial"):
             sp = variant(cv[1][0]) if isinstance(cv[1], list) and cv[1] else None
             sname = sp[0] if sp else (cv[1][0] if isinstance(cv[1], list) and cv[1] else "?")
             argv = self.args(args)
@@ -397,8 +406,8 @@ class Mapper:
             node = self.funcdef_body(dv[1])
             node["name"] = name
             return node
-        if dctor == "VariableDef":
-            self.count("VariableDef", "clean")
+        if dctor in ("VarDef", "VariableDef"):
+            self.count("VarDef", "clean")
             rec = dv[1]
             if rec.get("vtype"):
                 self.lost["type annotation (vtype)"] += 1
