@@ -1,7 +1,23 @@
 name: nix-scan
 
-# Reusable vulnerability scanning of a Nix flake output's RUNTIME CLOSURE for
-# bounded-systems (ci-workflows#45).
+# Reusable vulnerability scanning of a Nix flake output's BUILD-TIME CLOSURE for
+# bounded-systems (ci-workflows#45), WITHOUT BUILDING ANYTHING.
+#
+# POLICY: PR CI is static analysis only; it never builds. This lane EVALUATES the flake
+# output to its .drv path (`nix eval --raw <output>.drvPath`, which instantiates the
+# derivation graph but realises no outputs) and hands that .drv to
+# `sbomnix --buildtime` and `vulnxscan --buildtime`, which read the closure from the
+# derivation graph. Neither tool builds or substitutes an output in that mode (checked in
+# the pinned sbomnix 1.10.0 source: with --buildtime, resolve_nix_target takes the
+# derivation path and only `nix build` is reserved for the runtime branch). The scan step
+# also ASSERTS, after the scanners ran, that no output of the derivation is valid in the
+# store; if one is, the lane fails rather than quietly keeping a build.
+#
+# TRADE-OFF, STATED PLAINLY: the build-time closure is a SUPERSET of the runtime closure.
+# It includes compilers, build tools and fetched sources that never ship, so expect MORE
+# findings than a runtime scan reports, some of them for software that is not in the
+# artifact. A later POST-MERGE stage (out of scope for this lane) is where the RUNTIME
+# closure of the built artifact gets scanned.
 #
 # Lockfile walkers (osv-scan.yml, sbom-scan.yml) cannot see a Nix closure: the packages
 # are store paths, not entries in a lockfile. sbomnix (nix-community/sbomnix) reads the
@@ -39,8 +55,8 @@ on:
         description: >-
           Flake output to scan, as a flake reference resolved from the repository root,
           e.g. `.#packages.x86_64-linux.default` or `./sub/dir#default`. The output is
-          BUILT (or substituted) so its runtime closure can be read; scanning a large
-          output costs a build.
+          only EVALUATED to its derivation; nothing is built or substituted, and the
+          build-time closure is scanned.
         type: string
         required: true
       report-only:
@@ -94,7 +110,7 @@ jobs:
       # The step records vulnxscan's exit code instead of failing on it. vulnxscan exits 0
       # even when it FINDS vulnerabilities (it only exits non-zero when it cannot run), so
       # findings are read from its CSV report in the triage step, not from the exit code.
-      - name: Build SBOM and scan the runtime closure (sbomnix + vulnxscan)
+      - name: Evaluate and scan the build-time closure, no build (sbomnix + vulnxscan)
         id: scan
         env:
           NIXPKGS_REF: github:NixOS/nixpkgs/c555305170f8bdcc9d420912c04cdf3d6d61d08c?narHash=sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io%3D
@@ -103,14 +119,31 @@ jobs:
           set -uo pipefail
           out="${RUNNER_TEMP}/nix-scan"
           mkdir -p "${out}"
-          # The SBOM is built first, and a failure here is a tool failure: no SBOM, no scan.
-          nix shell "${NIXPKGS_REF}#sbomnix" -c sbomnix --cdx "${out}/sbom.cdx.json" "${FLAKE_OUTPUT}" || {
-            echo "::error::sbomnix failed - cannot build an SBOM for '${FLAKE_OUTPUT}'."
+          # Evaluation only: instantiate the derivation, never realise an output.
+          drv="$(nix eval --raw "${FLAKE_OUTPUT}.drvPath")" || {
+            echo "::error::could not evaluate '${FLAKE_OUTPUT}' to a derivation."
+            exit 1
+          }
+          echo "nix-scan: scanning derivation ${drv} (evaluated, not built)"
+          # The SBOM comes first, and a failure here is a tool failure: no SBOM, no scan.
+          nix shell "${NIXPKGS_REF}#sbomnix" -c sbomnix --buildtime --cdx "${out}/sbom.cdx.json" "${drv}" || {
+            echo "::error::sbomnix failed - cannot generate an SBOM for '${FLAKE_OUTPUT}'."
             exit 1
           }
           set +e
-          nix shell "${NIXPKGS_REF}#sbomnix" -c vulnxscan --out "${out}/vulns.csv" "${FLAKE_OUTPUT}"
+          nix shell "${NIXPKGS_REF}#sbomnix" -c vulnxscan --buildtime --out "${out}/vulns.csv" "${drv}"
           rc=$?
+          set -e
+          # No-build proof: no output of the scanned derivation may exist in the store.
+          # `nix path-info` consults only the local store, so a valid path means something
+          # built or substituted it.
+          for o in $(nix-store --query --outputs "${drv}"); do
+            if nix path-info "${o}" >/dev/null 2>&1; then
+              echo "::error::${o} is in the store: the scan realised an output. PR CI must not build."
+              exit 1
+            fi
+            echo "nix-scan: output ${o} is not in the store (nothing was built or substituted)."
+          done
           echo "rc=${rc}" >> "$GITHUB_OUTPUT"
           echo "vulnxscan exited ${rc}"
           exit 0
@@ -166,7 +199,7 @@ jobs:
             echo "nix-scan: no vulnerabilities reported."
             exit 0
           fi
-          echo "nix-scan: ${findings} vulnerability finding(s) in the runtime closure (report: vulns.csv in the nix-scan artifact)."
+          echo "nix-scan: ${findings} vulnerability finding(s) in the build-time closure (report: vulns.csv in the nix-scan artifact)."
           head -n 40 "${REPORT}"
           if [ "${REPORT_ONLY}" != "true" ]; then
             echo "::error::${findings} known vulnerability finding(s). See the report above and the nix-scan artifact."

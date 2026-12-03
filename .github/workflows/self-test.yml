@@ -60,8 +60,9 @@ jobs:
       report-only: true
       grace-expires: "2027-02-28"
 
-  # Runs nix-scan end to end against a tiny flake (test/fixtures/nix-flake, whose closure
-  # is `hello` from a commit-pinned nixpkgs): proves the Nix install, the pinned nixpkgs
+  # Runs nix-scan end to end against a tiny flake (test/fixtures/nix-flake, whose
+  # build-time closure is `hello`'s from a commit-pinned nixpkgs; it is evaluated, never
+  # built, and the lane fails if an output lands in the store): proves the Nix install, the pinned nixpkgs
   # rev + narHash, sbomnix and vulnxscan still work, so a break shows up here before it
   # shows up in a caller. The closure carries pre-existing NVD/OSV advisories that this
   # repo does not own, so the self-test runs in DATED adoption grace, as a real adopter

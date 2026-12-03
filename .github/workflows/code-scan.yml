@@ -5,16 +5,20 @@ name: code-scan
 # osv-scan.yml and sbom-scan.yml look at DEPENDENCIES. This lane looks at what the repo
 # itself wrote:
 #   (a) gitleaks  - secrets committed anywhere in the repo's history;
-#   (b) Semgrep OSS (community edition) - insecure code patterns in the current tree.
+#   (b) Semgrep OSS (community edition) - insecure code patterns in the current tree;
+#   (c) zizmor - security problems in the repo's GitHub Actions workflows and actions
+#       (template injection, excessive permissions, unpinned uses, credential
+#       persistence, ...).
 #
 # SAME SUPPLY-CHAIN POLICY AS osv-scan.yml (see its header): the org enforces full-SHA
 # pinning and a third-party action can invoke nested actions by tag, which pinning the
 # parent cannot exempt. So no gitleaks-action and no semgrep action. gitleaks is a release
-# binary pinned by version + sha256; Semgrep is a container image pinned by digest. The
+# binary pinned by version + sha256; zizmor likewise; Semgrep is a container image pinned
+# by digest. The
 # only `uses:` are first-party actions/* pinned by full SHA.
 #
-# Both tools always run, and both results are visible in the log, before a final triage
-# step decides the outcome. A finding in one never hides the other.
+# All tools always run, and every result is visible in the log, before a final triage
+# step decides the outcome. A finding in one never hides another.
 
 on:
   workflow_call:
@@ -27,7 +31,8 @@ on:
         description: >-
           Directory Semgrep scans, relative to the repository root. gitleaks always
           scans the whole repository's history regardless: a secret committed under a
-          path you do not scan is still a leaked secret.
+          path you do not scan is still a leaked secret. zizmor always audits the
+          repository's workflows and actions, whatever this is set to.
         type: string
         default: "."
       # No `ref` input, deliberately (unlike osv-scan.yml): a caller-chosen checkout ref
@@ -35,7 +40,7 @@ on:
       # that triggered the caller.
       report-only:
         description: >-
-          Downgrade FINDINGS (leaked secrets, Semgrep rule hits) from a hard failure to
+          Downgrade FINDINGS (leaked secrets, Semgrep rule hits, zizmor findings) from a hard failure to
           a warning. This is an ADOPTION GRACE SETTING, not a posture choice: see
           osv-scan.yml and REMEDIATION.md. Tool and network failures still fail hard
           regardless. Note a leaked secret is not cleared by fixing the tree: rotate it,
@@ -147,17 +152,60 @@ jobs:
           echo "semgrep exited ${rc}"
           exit 0
 
+      # Same provenance model as gitleaks above. The digest was computed by downloading
+      # the release asset and running sha256sum, and cross-checked against the GitHub
+      # release asset digest and the build-provenance attestation
+      # (`gh attestation verify zizmor-x86_64-unknown-linux-gnu.tar.gz -R zizmorcore/zizmor`),
+      # which binds the artifact to the upstream release workflow. zizmor publishes no
+      # checksums file. Re-derive the digest on every bump.
+      - name: Install zizmor v1.33.1 (digest-pinned)
+        env:
+          ZIZMOR_VERSION: v1.33.1
+          ZIZMOR_SHA256: 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "${RUNNER_TEMP}/zizmor.tar.gz" \
+            "https://github.com/zizmorcore/zizmor/releases/download/${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ZIZMOR_SHA256}  ${RUNNER_TEMP}/zizmor.tar.gz" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/zizmor.tar.gz" -C /usr/local/bin zizmor
+          zizmor --version
+
+      # zizmor's exit codes: 0 clean; 11-14 findings (highest severity informational,
+      # low, medium, high); 1 error during audit; 2 bad arguments; 3 no inputs collected.
+      # Plain format, NOT sarif: sarif mode suppresses 11-14, which would make findings
+      # indistinguishable from a clean run here. The step records the code and triage
+      # decides, as for the tools above.
+      #
+      # --offline: only the offline audits run, so there is no GitHub API dependency, no
+      # token, and no rate-limit or network failure mode. The cost is the online-only
+      # audits (e.g. impostor commits, known-vulnerable actions, stale refs), which are
+      # skipped. --persona regular is zizmor's default, stated so a default change
+      # upstream cannot silently widen or narrow the lane; pedantic/auditor noise is not
+      # worth failing PRs for.
+      - name: Audit GitHub Actions workflows (zizmor)
+        id: zizmor
+        run: |
+          set -uo pipefail
+          set +e
+          zizmor --offline --persona regular --no-progress --color never .
+          rc=$?
+          echo "rc=${rc}" >> "$GITHUB_OUTPUT"
+          echo "zizmor exited ${rc}"
+          exit 0
+
       - name: Triage results
         env:
           GITLEAKS_RC: ${{ steps.gitleaks.outputs.rc }}
           SEMGREP_RC: ${{ steps.semgrep.outputs.rc }}
+          ZIZMOR_RC: ${{ steps.zizmor.outputs.rc }}
           REPORT_ONLY: ${{ inputs.report-only }}
           GRACE_EXPIRES: ${{ inputs.grace-expires }}
         run: |
           set -uo pipefail
           # Exit codes are triaged, not propagated. Only a FINDING is downgradable by
-          # report-only: gitleaks 2 (leaks, by the --exit-code above) and semgrep 1
-          # (findings, by --error). An empty rc means the capture step did not run.
+          # report-only: gitleaks 2 (leaks, by the --exit-code above), semgrep 1
+          # (findings, by --error) and zizmor 11-14 (findings by severity). zizmor 1
+          # (audit error), 2 (usage) and 3 (no inputs) are failures. An empty rc means the capture step did not run.
           # Anything else is a tool, network or usage failure and fails hard in every
           # mode: a lane that cannot run must never report green.
           case "${GITLEAKS_RC}" in
@@ -177,12 +225,22 @@ jobs:
               exit 1
               ;;
           esac
-          if [ "${GITLEAKS_RC}" = "0" ] && [ "${SEMGREP_RC}" = "0" ]; then
-            echo "code-scan: gitleaks and semgrep both clean."
+          case "${ZIZMOR_RC}" in
+            0|11|12|13|14) ;;
+            *)
+              echo "::error::zizmor exited '${ZIZMOR_RC}' - a tool failure (1 audit error, 2"\
+                   "bad arguments, 3 no workflows found), not a clean scan. Failing"\
+                   "regardless of report-only."
+              exit 1
+              ;;
+          esac
+          if [ "${GITLEAKS_RC}" = "0" ] && [ "${SEMGREP_RC}" = "0" ] && [ "${ZIZMOR_RC}" = "0" ]; then
+            echo "code-scan: gitleaks, semgrep and zizmor all clean."
             exit 0
           fi
           [ "${GITLEAKS_RC}" = "2" ] && echo "::error::gitleaks found leaked secret(s) in git history. See the log above."
           [ "${SEMGREP_RC}" = "1" ] && echo "::error::semgrep found issue(s). See the log above."
+          [ "${ZIZMOR_RC}" != "0" ] && echo "::error::zizmor found workflow issue(s). See the log above."
           if [ "${REPORT_ONLY}" != "true" ]; then
             exit 1
           fi
