@@ -41,9 +41,10 @@ accessibility, performance, reliability and cost run through it the same way.
    cake opens and merges the PRs (see "Dependency updates").
 8. **Dependencies come through the mirror.** A package version is checked once, when
    it is admitted, and builds resolve only from the mirror (see `intake`).
-9. **The pipeline is measured too.** Each lane has a time budget. Its duration and
-   cache hit rate are tracked like any other finding (see "Performance and cache
-   efficiency").
+9. **The pipeline and its decisions are measured.** Each lane has a time budget, and
+   every run records its duration, files read, findings and cache hit. Every decision
+   about the pipeline records the metric it should move and gets reviewed against it
+   (see "Introspection").
 10. **Lockfiles are written by CI.** A person or agent edits the manifest. The intake
     lane resolves it against the mirror, writes the lockfile, commits it signed and
     attests it. A lockfile without that attestation is a finding (see "Lockfiles").
@@ -242,7 +243,7 @@ Concerns: `liveness`, `production-logs`, `audit-logs`, `runtime-threats`.
 - **Links, pipeline performance, CI cost, flaky tests.** See below.
 - **ASPM.** See below.
 
-Concerns: `org-sweep`, `code-dataflow`, `attack-surface`, `repo-posture`, `dependency-freshness`, `broken-links`, `pipeline-performance`, `ci-cost`, `flaky-tests`, `findings-posture`.
+Concerns: `org-sweep`, `decision-review`, `code-dataflow`, `attack-surface`, `repo-posture`, `dependency-freshness`, `broken-links`, `pipeline-performance`, `ci-cost`, `flaky-tests`, `findings-posture`.
 
 ## ASPM: the layer over everything
 
@@ -281,6 +282,68 @@ on 2026-12-03:
 efficiency is measured as hits over runs per lane. It goes into facto with the
 durations (`pipeline-performance`), and spend goes alongside the Claude spend
 lattice (`ci-cost`).
+
+## Introspection: measuring the pipeline and its decisions
+
+The pipeline makes decisions: which tool owns a concern, at which stage, what to
+retire. Each one is a bet on time, coverage or signal, so each is measured like any
+other output (rule 9).
+
+### Per run: the lane-metrics record
+
+Every lane run writes one JSON record (uploaded as `lane-metrics` and loaded into
+facto):
+
+| Field | Meaning |
+|---|---|
+| `lane`, `tool`, `tool_version` | what ran |
+| `repo`, `sha`, `stage`, `trigger` | where, and why it ran |
+| `queue_s`, `duration_s` | waiting for a runner, then running |
+| `files_read`, `bytes_read` | what the tool actually opened (from its own report: Semgrep `paths.scanned`, osv's scanned lockfiles, actionlint and zizmor inputs, Trivy targets) |
+| `targets` | the inputs by kind: lockfiles, workflows, `*.tf`, Nix derivations |
+| `findings` | by severity, and new or already known (deduplicated against facto) |
+| `cache` | hit or miss, and the derivation key |
+| `outcome` | `clean`, `finding`, `downgraded` (grace), `n/a`, or `tool-failure` |
+
+`files_read` is the honesty check on scope. A lane that reads 0 files and passes has
+proved nothing, and that is how the empty-SBOM and no-workflow cases were missed. A
+lane whose `files_read` grows while its findings don't is a cost to look at.
+
+### Per concern: coverage
+
+For each concern, the census gives: repos where the owner ran; repos where it
+doesn't apply; repos missing it; and duplicates. The concern's coverage is
+present / (present + missing). The weekly census records it, so coverage over time is
+a query.
+
+### Per decision: did it pay off
+
+Each decision is a facto `Decision`. It records:
+- what changed;
+- the metric it should move;
+- the baseline when it was made;
+- a review date.
+
+`decision-review` compares that metric now with the baseline. It flags a decision
+that didn't pay off, and one that was never reviewed. Derived metrics it uses:
+- time to signal: PR opened to first lane result;
+- cost per finding: lane minutes ÷ new findings;
+- noise rate: findings dismissed or ignored ÷ findings;
+- time to fix: finding opened to finding gone;
+- files read per finding.
+
+Decisions recorded with baselines on 2026-12-03:
+
+| Decision | Metric | Baseline |
+|---|---|---|
+| Semgrep owns code-bug-patterns; CodeQL off at `pr` | code-scan duration; code-bug-patterns findings | 22–33 s; CodeQL default setup was on 91 repos |
+| actionlint in code-scan (#70) | workflow-syntax coverage | 1 of 91 applicable repos |
+| Org sweep weekly (#66) | rescan reach and duration | 91 repos in 1m43s; 584 osv, 34 gitleaks, 627 zizmor |
+| Retire repo-level osv callers | dependency-vulnerabilities duplicates | 49 |
+| Dependabot alerts off | duplicate owners on dependency-vulnerabilities | 2 (sbom-scan, Dependabot) → 1 |
+| Required-baseline lanes on every PR (.github#423) | dependency-vulnerabilities coverage | 5 repos missing (private) |
+| No builds at `pr` | build-in-pr count | 16 (heuristic) |
+| Lockfiles written by CI | manifests without a lockfile | 14 |
 
 ## Caching: scans as derivations
 

@@ -339,7 +339,13 @@ concerns:
     stage: scheduled
     domain: performance
     status: planned
-    plan: per-lane duration, queue time and cache hit rate from the Actions API into facto; a lane past its time budget is a finding
+    plan: every lane run writes a lane-metrics record (PIPELINE.md "Introspection") - duration, queue time, files and bytes read, targets, findings, cache hit, outcome - loaded into facto; a lane past its time budget is a finding
+
+  - concern: decision-review
+    stage: scheduled
+    domain: quality
+    status: planned
+    plan: every pipeline decision (add, retire or move a lane or tool) is a facto Decision with the metric it should move, its baseline and a review date; a weekly pass compares the metric now against the baseline and flags decisions that did not pay off or were never reviewed
 
   - concern: ci-cost
     stage: scheduled
