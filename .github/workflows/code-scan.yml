@@ -30,12 +30,9 @@ on:
           path you do not scan is still a leaked secret.
         type: string
         default: "."
-      ref:
-        description: >-
-          Ref to check out. Defaults to the commit that triggered the caller, which is
-          what you want; set it only when scanning something other than the caller's ref.
-        type: string
-        default: ""
+      # No `ref` input, deliberately (unlike osv-scan.yml): a caller-chosen checkout ref
+      # is what CodeQL flags as an untrusted checkout. This lane always scans the commit
+      # that triggered the caller.
       report-only:
         description: >-
           Downgrade FINDINGS (leaked secrets, Semgrep rule hits) from a hard failure to
@@ -68,7 +65,6 @@ jobs:
       # Full depth makes the PR's whole history, and the base branch's, visible.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
           fetch-depth: 0
 

@@ -32,12 +32,9 @@ on:
           outside the checkout, so it never catalogs itself.
         type: string
         default: "."
-      ref:
-        description: >-
-          Ref to check out. Defaults to the commit that triggered the caller, which is
-          what you want; set it only when scanning something other than the caller's ref.
-        type: string
-        default: ""
+      # No `ref` input, deliberately (unlike osv-scan.yml): a caller-chosen checkout ref
+      # is what CodeQL flags as an untrusted checkout. This lane always scans the commit
+      # that triggered the caller.
       generate-sbom:
         description: >-
           Generate the Syft SBOM (default). Set false only together with `sbom-path`,
@@ -82,7 +79,6 @@ jobs:
       # Same pin as osv-scan.yml and the org's repo-standard.yml.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       # Version and digest are deliberately NOT inputs: they are a matched pair (see
