@@ -74,6 +74,19 @@ jobs:
       report-only: true
       grace-expires: "2027-02-28"
 
+  # Runs iac-scan end to end against test/fixtures/iac, a small module with DELIBERATE
+  # findings (an open security group for Trivy, an unused variable for TFLint): proves the
+  # pinned Trivy/TFLint digests still match upstream, the tools run, and the findings path
+  # is exercised. The findings are the point, so the self-test runs in DATED adoption
+  # grace, as a real adopter would; tool failures still fail hard, and the hard-fail path
+  # is pinned by test/test_iac_scan_posture.py.
+  iac-scan:
+    uses: ./.github/workflows/iac-scan.yml
+    with:
+      paths: test/fixtures/iac
+      report-only: true
+      grace-expires: "2027-02-28"
+
   # Exercises env-check-drift.yml end to end against this repo's own canonical file.
   # ci-workflows has no .claude/hooks/ of its own, so `path` points at tools/ — the
   # bytes are the same ones every caller is measured against, so a pass here means the
@@ -209,6 +222,9 @@ jobs:
       # Same bash -e triage check for the nix-scan lane (ci-workflows#45).
       - name: nix-scan triage under bash -e
         run: python3 test/test_nix_scan_posture.py
+      # Same bash -e triage check for the iac-scan lane, plus its target discovery.
+      - name: iac-scan triage and target discovery under bash -e
+        run: python3 test/test_iac_scan_posture.py
       # The pure half of the caller-pin reconciler: extraction and classification.
       # The census itself needs the network and the org, so it lives in
       # caller-pins.yml — but the rule that a stale pin is a VALID commit, and that

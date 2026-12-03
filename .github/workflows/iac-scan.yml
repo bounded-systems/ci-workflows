@@ -1,0 +1,352 @@
+name: iac-scan
+
+# Reusable scan of OpenTofu / Terraform code for security misconfiguration and lint errors
+# for bounded-systems. First caller: bounded-systems/infra (github-admin/ and
+# cloudflare/terraform/, providers locked in .terraform.lock.hcl).
+#
+# Two tools, both run on every target directory, both results visible in the log before a
+# final triage step decides the outcome (a finding in one never hides the other):
+#   (a) Trivy `config` - security misconfiguration in .tf files (CIS-style checks, the
+#       successor of tfsec, which is deprecated in its favor);
+#   (b) TFLint - lint errors, CORE RULES ONLY (the bundled `terraform` ruleset, recommended
+#       preset). No provider plugin is downloaded: `tflint --init` fetches plugins from
+#       GitHub releases at run time and verifies them against a key we would have to pin
+#       and vet per provider, which is a separate decision. The lane runs TFLint with an
+#       empty config so a caller's .tflint.hcl (which may name plugins) cannot pull code
+#       into the runner; to tune TFLint, change this file.
+#
+# SAME SUPPLY-CHAIN POLICY AS osv-scan.yml (see its header): the org enforces full-SHA
+# pinning of actions and a third-party action can invoke nested actions by tag, so there is
+# no trivy-action / setup-trivy / setup-tflint. Both tools are release binaries pinned by
+# version AND sha256, the sha256 being the one upstream publishes in its signed checksums
+# file (how each was verified is recorded next to the pins below).
+#
+# WHY TRIVY, AND WHY IT IS NOT UNEXAMINED (read before bumping):
+# Trivy's supply chain WAS compromised in March 2026 (GHSA-69fq-xp46-6x23,
+# CVE-2026-33634): a malicious v0.69.4 binary/images (2026-03-19, ~3h), malicious
+# v0.69.5/v0.69.6 Docker Hub images (2026-03-22), and force-pushed tags on
+# aquasecurity/trivy-action (76 of 77) and setup-trivy. Aqua's own guidance: v0.69.3 and
+# earlier, and images pinned by digest, are not affected. Alternatives were weighed:
+#   - tfsec: deprecated in favor of Trivy; not chosen.
+#   - Checkov (pip): would need a hash-pinned install of ~100 transitive Python packages
+#     (the same class of exposure that bit Trivy's CI), plus a Python toolchain on the
+#     runner; heavier to pin and to keep pinned.
+#   - Trivy at a post-incident release: since the incident every Trivy release is an
+#     IMMUTABLE GitHub release (`gh release verify` checks GitHub's signed release
+#     attestation, so tags and assets cannot be swapped after the fact), and the checksums
+#     file carries a sigstore bundle. That is stronger than most alternatives can offer, so
+#     Trivy stays, pinned to a release made well after the incident, never to `latest`,
+#     never to the action, never to an image tag. The pinned v0.76.2 postdates the
+#     incident by ~7 months. If Aqua's advisory is ever revised, bump or drop this pin.
+# Misconfiguration scanning needs no vulnerability DB; `--skip-check-update` makes Trivy
+# use the checks BUNDLED in the pinned binary instead of pulling a check bundle from a
+# registry at run time, so the ruleset is pinned too and a PR does not go red because the
+# check set moved. (With no check cache on the runner Trivy logs an ERROR line, "Falling back
+# to embedded checks"; that is the intended path here, not a failure, and exit codes are
+# what the lane reads.)
+#
+# RUNNER: Linux x86_64 (the pinned binaries are linux/amd64). Needs curl, unzip, python3,
+# git (all on ubuntu-latest).
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: Runner label for the scan job. Must be a Linux x86_64 runner.
+        type: string
+        default: ubuntu-latest
+      paths:
+        description: >-
+          Directories containing .tf files to scan, relative to the repository root,
+          separated by newlines or spaces, e.g. `github-admin cloudflare/terraform`. Each
+          is scanned as ONE module (not recursively). Omit to DISCOVER them: every
+          directory holding a tracked *.tf file (`git ls-files`). A listed path that is
+          not a directory with .tf files in it, or an empty target list, fails hard.
+        type: string
+        default: ""
+      # No `ref` input, deliberately: a caller-chosen checkout ref is what CodeQL flags as
+      # an untrusted checkout. This lane always scans the commit that triggered the caller.
+      report-only:
+        description: >-
+          Downgrade FINDINGS (Trivy misconfigurations, TFLint issues) from a hard failure
+          to a warning. This is an ADOPTION GRACE SETTING, not a posture choice: see
+          osv-scan.yml and REMEDIATION.md. Tool failures, an empty target list and an
+          expired or malformed grace still fail hard regardless.
+        type: boolean
+        default: false
+      grace-expires:
+        description: >-
+          Date (YYYY-MM-DD) on which `report-only` grace stops applying. From this date
+          findings fail hard again. Omit and the grace is unbounded (allowed, but the
+          lane warns on every run). A malformed value fails CLOSED. Same semantics as
+          osv-scan.yml. Has no effect unless `report-only` is true.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  iac:
+    name: iac-scan
+    runs-on: ${{ inputs.runs-on }}
+    steps:
+      # Same pin as osv-scan.yml. Full history is not needed: discovery uses the index.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Pins. Each sha256 is the value in the upstream release's own checksums file, which
+      # was checked, on 2026-12-02:
+      #   Trivy v0.76.2 (2026-11-05): `gh release verify` passed (immutable release,
+      #     GitHub-signed attestation); trivy_0.76.2_checksums.txt verified with
+      #     `cosign verify-blob --bundle trivy_0.76.2_checksums.txt.sigstore.json` against
+      #     the aquasecurity/trivy GitHub Actions OIDC identity; the Linux-64bit tarball
+      #     digest matches that file and the release API's digest.
+      #   TFLint v0.66.0 (2026-11-08): `gh release verify` passed (immutable release);
+      #     checksums.txt verified with `cosign verify-blob --certificate
+      #     checksums.txt.pem --signature checksums.txt.keyless.sig` against the
+      #     terraform-linters/tflint GitHub Actions OIDC identity; tflint_linux_amd64.zip
+      #     digest matches checksums.txt.
+      # Bumping is an edit to this file, reviewed once: repeat those checks, update the
+      # version AND the digest together.
+      - name: Install Trivy and TFLint (pinned release binaries)
+        env:
+          TRIVY_VERSION: "0.76.2"
+          TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+          TFLINT_VERSION: "0.66.0"
+          TFLINT_SHA256: 22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e
+        run: |
+          set -euo pipefail
+          bin="${RUNNER_TEMP}/iac-bin"
+          dl="${RUNNER_TEMP}/iac-dl"
+          mkdir -p "${bin}" "${dl}"
+          curl -sSfL --retry 3 -o "${dl}/trivy.tar.gz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  ${dl}/trivy.tar.gz" | sha256sum -c -
+          tar -xzf "${dl}/trivy.tar.gz" -C "${bin}" trivy
+          curl -sSfL --retry 3 -o "${dl}/tflint.zip" \
+            "https://github.com/terraform-linters/tflint/releases/download/v${TFLINT_VERSION}/tflint_linux_amd64.zip"
+          echo "${TFLINT_SHA256}  ${dl}/tflint.zip" | sha256sum -c -
+          unzip -q -o "${dl}/tflint.zip" tflint -d "${bin}"
+          echo "${bin}" >> "${GITHUB_PATH}"
+          "${bin}/trivy" --version | head -n 1
+          "${bin}/tflint" --version | head -n 1
+
+      # Target list. Paths are passed through the environment, never interpolated into the
+      # script. An unusable list is a failure, not a clean scan: a lane that scanned
+      # nothing must never report green.
+      - name: Resolve targets
+        env:
+          PATHS: ${{ inputs.paths }}
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/iac-scan"
+          mkdir -p "${out}"
+          : > "${out}/targets.txt"
+          if [ -z "${PATHS//[[:space:]]/}" ]; then
+            # git is the authority on what is tracked (same rationale as osv-scan.yml).
+            # A root-level .tf file lists as "." via dirname.
+            while IFS= read -r f; do
+              dirname -- "${f}"
+            done < <(git ls-files -- '*.tf' ':!:*.tf.json') | sort -u > "${out}/targets.txt"
+          else
+            set -f   # no globbing of caller-supplied words
+            # The word list is expanded once, up front, with globbing off; it is turned
+            # back on inside the loop for the *.tf check.
+            for p in ${PATHS}; do
+              set +f
+              p="${p%/}"
+              p="${p#./}"
+              [ -n "${p}" ] || p="."
+              case "${p}" in
+                /* | .. | ../* | */.. | */../*)
+                  echo "::error::path '${p}' is absolute or leaves the repository."
+                  exit 1
+                  ;;
+              esac
+              has_tf=false
+              for f in "${p}"/*.tf; do [ -e "${f}" ] && has_tf=true; done
+              if [ "${has_tf}" != "true" ]; then
+                echo "::error::path '${p}' is not a directory containing .tf files."
+                exit 1
+              fi
+              echo "${p}"
+            done | sort -u > "${out}/targets.txt"
+          fi
+          if [ ! -s "${out}/targets.txt" ]; then
+            echo "::error::no directories with .tf files to scan. Pass 'paths', or check the lane was adopted in the right repo."
+            exit 1
+          fi
+          echo "iac-scan targets:"
+          cat "${out}/targets.txt"
+
+      # The scan. Every target is scanned by both tools and every exit code is RECORDED,
+      # not acted on: findings are read in the triage step.
+      #   trivy: --exit-code 0, so a non-zero exit is a tool failure (it cannot tell us a
+      #          finding any other way here; findings come from the JSON).
+      #   tflint: exits 0 clean, 2 when it reports issues, 1 on an error. The triage step
+      #          separates 2 (finding) from everything else (tool failure).
+      # An empty tflint config is passed deliberately (see header): core rules only.
+      - name: Scan (Trivy config + TFLint)
+        run: |
+          # GitHub runs steps under `bash -e`; `set +e` is what lets tflint's exit 2
+          # (findings) and a failing tool reach the recording below instead of ending
+          # the step here.
+          set -uo pipefail
+          set +e
+          out="${RUNNER_TEMP}/iac-scan"
+          : > "${out}/tflint.hcl"
+          : > "${out}/rc.tsv"
+          export TRIVY_DISABLE_TELEMETRY=true
+          n=0
+          while IFS= read -r dir; do
+            n=$((n + 1))
+            if [ "${dir}" = "." ]; then target="."; else target="./${dir}"; fi
+            echo "::group::trivy config ${dir}"
+            trivy config --skip-check-update --skip-version-check --exit-code 0 \
+              --format json --output "${out}/trivy-${n}.json" "${target}"
+            printf 'trivy\t%s\t%s\t%s\n' "${n}" "${dir}" "$?" >> "${out}/rc.tsv"
+            # Human-readable view of the same scan in the log; the JSON above is the record.
+            trivy config --skip-check-update --skip-version-check --exit-code 0 \
+              --format table "${target}" || true
+            echo "::endgroup::"
+            echo "::group::tflint ${dir}"
+            tflint --config="${out}/tflint.hcl" --chdir="${target}" --format json \
+              > "${out}/tflint-${n}.json"
+            printf 'tflint\t%s\t%s\t%s\n' "${n}" "${dir}" "$?" >> "${out}/rc.tsv"
+            tflint --config="${out}/tflint.hcl" --chdir="${target}" || true
+            echo "::endgroup::"
+          done < "${out}/targets.txt"
+          exit 0
+
+      # `if: always()`: the reports are the evidence a reviewer needs to triage a red run.
+      - name: Upload reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iac-scan
+          path: ${{ runner.temp }}/iac-scan/
+          if-no-files-found: error
+
+      - name: Triage results
+        env:
+          OUT: ${{ runner.temp }}/iac-scan
+          REPORT_ONLY: ${{ inputs.report-only }}
+          GRACE_EXPIRES: ${{ inputs.grace-expires }}
+        run: |
+          set -uo pipefail
+          # Only a FINDING is downgradable by report-only. Everything else - no targets, a
+          # scan that did not finish, a tool exit that is not 'clean' or 'findings', a
+          # missing or unparseable report - is a tool failure and fails hard in every mode.
+          if [ ! -s "${OUT}/targets.txt" ]; then
+            echo "::error::no scan targets recorded - not a clean scan. Failing regardless of report-only."
+            exit 1
+          fi
+          if [ ! -f "${OUT}/rc.tsv" ]; then
+            echo "::error::the scan step recorded no results - not a clean scan. Failing regardless of report-only."
+            exit 1
+          fi
+          # Count findings and classify failures in one strict pass. Prints
+          # "<tool failures> <trivy findings> <tflint findings>" or raises.
+          counts="$(python3 - "${OUT}" <<'PY'
+          import json, os, sys
+          out = sys.argv[1]
+          targets = [l for l in open(os.path.join(out, "targets.txt")).read().splitlines() if l]
+          rows = [l.split("\t") for l in open(os.path.join(out, "rc.tsv")).read().splitlines() if l]
+          failures = []
+          trivy = tflint = 0
+          seen = {(r[0], r[1]) for r in rows if len(r) == 4}
+          for i, d in enumerate(targets, 1):
+              for tool in ("trivy", "tflint"):
+                  if (tool, str(i)) not in seen:
+                      failures.append(f"{tool} {d}: no result recorded (scan step did not finish)")
+          for tool, n, d, rc in (r for r in rows if len(r) == 4):
+              path = os.path.join(out, f"{tool}-{n}.json")
+              if tool == "trivy":
+                  if rc != "0":
+                      failures.append(f"trivy {d}: exited {rc!r}")
+                      continue
+                  try:
+                      doc = json.load(open(path))
+                      if "SchemaVersion" not in doc:
+                          raise ValueError("not a Trivy report")
+                      for res in doc.get("Results") or []:
+                          trivy += sum(1 for m in (res.get("Misconfigurations") or [])
+                                       if m.get("Status", "FAIL") == "FAIL")
+                  except (OSError, ValueError, AttributeError, TypeError) as e:
+                      failures.append(f"trivy {d}: unusable report ({e})")
+              elif tool == "tflint":
+                  if rc not in ("0", "2"):
+                      failures.append(f"tflint {d}: exited {rc!r}")
+                      continue
+                  try:
+                      doc = json.load(open(path))
+                      if not isinstance(doc.get("issues"), list):
+                          raise ValueError("not a TFLint report")
+                      if doc.get("errors"):
+                          failures.append(f"tflint {d}: reported errors")
+                          continue
+                      issues = len(doc["issues"])
+                      if rc == "2" and issues == 0:
+                          issues = 1
+                      if rc == "0" and issues:
+                          failures.append(f"tflint {d}: exit 0 with issues in report")
+                          continue
+                      tflint += issues
+                  except (OSError, ValueError, AttributeError, TypeError) as e:
+                      failures.append(f"tflint {d}: unusable report ({e})")
+              else:
+                  failures.append(f"unknown tool {tool!r} in rc.tsv")
+          for f in failures:
+              print(f, file=sys.stderr)
+          print(len(failures), trivy, tflint)
+          PY
+          )" || {
+            echo "::error::could not triage ${OUT} - failing rather than assuming clean."
+            exit 1
+          }
+          read -r failures trivy tflint <<< "${counts}"
+          if [ "${failures}" != "0" ]; then
+            echo "::error::${failures} tool failure(s) (listed above) - not a clean scan. Failing regardless of report-only."
+            exit 1
+          fi
+          if [ "${trivy}" = "0" ] && [ "${tflint}" = "0" ]; then
+            echo "iac-scan: no misconfigurations or lint issues reported."
+            exit 0
+          fi
+          echo "iac-scan: ${trivy} Trivy misconfiguration(s), ${tflint} TFLint issue(s) (reports: the iac-scan artifact)."
+          if [ "${REPORT_ONLY}" != "true" ]; then
+            echo "::error::${trivy} misconfiguration(s) and ${tflint} lint issue(s). See the scan output above and the iac-scan artifact."
+            exit 1
+          fi
+          today="$(date -u +%Y-%m-%d)"
+          if [ -z "${GRACE_EXPIRES}" ]; then
+            echo "::warning::IaC findings downgraded by report-only adoption grace with"\
+                 "NO EXPIRY. The check is not failing and nothing will ever make it"\
+                 "fail. Set 'grace-expires: YYYY-MM-DD', or clear the findings and drop"\
+                 "'report-only'. See REMEDIATION.md."
+            exit 0
+          fi
+          # Fail CLOSED on a malformed date: a typo must not be the most permissive
+          # setting available.
+          case "${GRACE_EXPIRES}" in
+            [0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]) ;;
+            *)
+              echo "::error::grace-expires is '${GRACE_EXPIRES}', which is not YYYY-MM-DD."\
+                   "Failing closed rather than granting grace on an unparseable date."
+              exit 1
+              ;;
+          esac
+          # Lexicographic compare is exact for zero-padded ISO-8601; grace lasts through
+          # its final day.
+          if [[ "${GRACE_EXPIRES}" < "${today}" ]]; then
+            echo "::error::report-only grace EXPIRED on ${GRACE_EXPIRES} (today is"\
+                 "${today}). Findings now fail hard, as intended. Clear them, or move the"\
+                 "date deliberately and say why."
+            exit 1
+          fi
+          echo "::warning::IaC findings present. This repo runs the iac-scan lane in"\
+               "report-only adoption grace until ${GRACE_EXPIRES}, so the check is NOT"\
+               "failing. Fix them, then drop 'report-only'."
+          exit 0

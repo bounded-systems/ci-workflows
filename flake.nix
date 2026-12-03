@@ -41,6 +41,16 @@
           touch $out
         '';
 
+        # Mirrors self-test's iac-scan posture step. Its own derivation (not a line in
+        # `converter`) so it is not gated behind earlier scripts in that chain. git for
+        # the target-discovery tests (offline: init/add only); the test hands its own
+        # interpreter's directory to the step, since the triage step runs python3.
+        iac-scan-posture = pkgs.runCommand "iac-scan-posture" { } ''
+          cd ${self}
+          PATH=${pkgs.gitMinimal}/bin:$PATH ${pkgs.python3}/bin/python3 test/test_iac_scan_posture.py
+          touch $out
+        '';
+
         # Mirrors self-test's `env-check-digest` job. Separate derivation because it
         # guards a different lane: a red here means env-check-drift would misfire on
         # every ADOPTING repo (their correctly-vendored copies measured against a stale
