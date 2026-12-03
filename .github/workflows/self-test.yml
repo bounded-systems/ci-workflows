@@ -60,6 +60,20 @@ jobs:
       report-only: true
       grace-expires: "2027-02-28"
 
+  # Runs nix-scan end to end against a tiny flake (test/fixtures/nix-flake, whose closure
+  # is `hello` from a commit-pinned nixpkgs): proves the Nix install, the pinned nixpkgs
+  # rev + narHash, sbomnix and vulnxscan still work, so a break shows up here before it
+  # shows up in a caller. The closure carries pre-existing NVD/OSV advisories that this
+  # repo does not own, so the self-test runs in DATED adoption grace, as a real adopter
+  # would; tool failures still fail hard, and the hard-fail path is pinned by
+  # test/test_nix_scan_posture.py.
+  nix-scan:
+    uses: ./.github/workflows/nix-scan.yml
+    with:
+      flake-output: ./test/fixtures/nix-flake#packages.x86_64-linux.default
+      report-only: true
+      grace-expires: "2027-02-28"
+
   # Exercises env-check-drift.yml end to end against this repo's own canonical file.
   # ci-workflows has no .claude/hooks/ of its own, so `path` points at tools/ — the
   # bytes are the same ones every caller is measured against, so a pass here means the
@@ -192,6 +206,9 @@ jobs:
       # Same bash -e triage check for the sbom-scan and code-scan lanes (ci-workflows#43).
       - name: Lane posture — sbom-scan and code-scan exit-code triage under bash -e
         run: python3 test/test_lane_posture.py
+      # Same bash -e triage check for the nix-scan lane (ci-workflows#45).
+      - name: nix-scan triage under bash -e
+        run: python3 test/test_nix_scan_posture.py
       # The pure half of the caller-pin reconciler: extraction and classification.
       # The census itself needs the network and the org, so it lives in
       # caller-pins.yml — but the rule that a stale pin is a VALID commit, and that

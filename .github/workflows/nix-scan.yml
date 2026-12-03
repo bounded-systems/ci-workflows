@@ -1,0 +1,204 @@
+name: nix-scan
+
+# Reusable vulnerability scanning of a Nix flake output's RUNTIME CLOSURE for
+# bounded-systems (ci-workflows#45).
+#
+# Lockfile walkers (osv-scan.yml, sbom-scan.yml) cannot see a Nix closure: the packages
+# are store paths, not entries in a lockfile. sbomnix (nix-community/sbomnix) reads the
+# closure itself and emits a CycloneDX SBOM; its `vulnxscan` then scans that closure
+# with several scanners and merges the results into one CSV:
+#   - vulnix  - NVD, matched on the Nix derivation names/versions (needs the store path,
+#               so it only runs when vulnxscan is pointed at the artifact, not an SBOM);
+#   - grype   - over the SBOM;
+#   - OSV     - over the SBOM.
+#
+# ABOUT OSV AND MALICIOUS PACKAGES: OpenSSF malicious-package records (MAL-*) are
+# already covered by the OSV leg. OSV carries them, whereas vulnix sees NVD only, which
+# has no MAL-* entries. No separate malicious-package scanner is needed here.
+# (Accuracy note: in the pinned sbomnix 1.10.0 vulnxscan queries the OSV API itself
+# rather than shelling out to an osv-scanner binary; the data source, osv.dev, is the
+# same.)
+#
+# SAME SUPPLY-CHAIN POLICY AS osv-scan.yml (see its header): the org enforces full-SHA
+# pinning of actions, and a third-party action can invoke NESTED actions by tag, which
+# SHA-pinning the parent cannot exempt. Nix is therefore installed with
+# cachix/install-nix-action, pinned by full SHA. It is a COMPOSITE action whose steps are
+# only `run:` scripts - no nested `uses:` - which was checked against action.yml at
+# that SHA. cachix/install-nix-action is also on the org's allowed-actions list, and the
+# same action is already used by bounded-systems/hooksmith at this SHA. sbomnix is NOT
+# an action: it comes from nixpkgs, pinned by commit below.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: Runner label for the scan job. Must be a Linux runner.
+        type: string
+        default: ubuntu-latest
+      flake-output:
+        description: >-
+          Flake output to scan, as a flake reference resolved from the repository root,
+          e.g. `.#packages.x86_64-linux.default` or `./sub/dir#default`. The output is
+          BUILT (or substituted) so its runtime closure can be read; scanning a large
+          output costs a build.
+        type: string
+        required: true
+      report-only:
+        description: >-
+          Downgrade VULNERABILITY findings from a hard failure to a warning. This is an
+          ADOPTION GRACE SETTING, not a posture choice: see osv-scan.yml and
+          REMEDIATION.md. Tool and network failures still fail hard regardless.
+        type: boolean
+        default: false
+      grace-expires:
+        description: >-
+          Date (YYYY-MM-DD) on which `report-only` grace stops applying. From this date
+          findings fail hard again. Omit and the grace is unbounded (allowed, but the
+          lane warns on every run). A malformed value fails CLOSED. Same semantics as
+          osv-scan.yml. Has no effect unless `report-only` is true.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  nix:
+    name: nix-scan
+    runs-on: ${{ inputs.runs-on }}
+    steps:
+      # Same pin as osv-scan.yml. No `ref` input, so CodeQL has no untrusted checkout to
+      # flag: the lane always scans the commit that triggered the caller.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # v31.11.1. The tag was resolved to this commit through the GitHub API. The token
+      # only lifts the anonymous API rate limit when Nix fetches the pinned nixpkgs.
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
+        with:
+          github_access_token: ${{ github.token }}
+
+      # The scan itself. The tool is pinned by NIXPKGS COMMIT, not by a tag or branch: the
+      # `rev` is a full commit hash and `narHash` is the SHA-256 of the fetched source
+      # tree, so a rewritten or substituted tarball is refused by Nix. That commit
+      # carries sbomnix 1.10.0 (vulnxscan, vulnix 1.12.5, grype 0.122.1 come with it, as
+      # wrapped dependencies). Bumping the scanner is an edit to this file, reviewed
+      # once; the rev and narHash are a matched pair, so they are NOT inputs.
+      #
+      # NETWORK AT RUN TIME, STATED PLAINLY: the scanners download their vulnerability
+      # data (NVD for vulnix, the grype DB, OSV queries) on every run. The tool is pinned;
+      # the advisory data is not. A PR can go red with no code change, and an unreachable
+      # feed is a tool failure (fails hard, never green).
+      #
+      # The step records vulnxscan's exit code instead of failing on it. vulnxscan exits 0
+      # even when it FINDS vulnerabilities (it only exits non-zero when it cannot run), so
+      # findings are read from its CSV report in the triage step, not from the exit code.
+      - name: Build SBOM and scan the runtime closure (sbomnix + vulnxscan)
+        id: scan
+        env:
+          NIXPKGS_REF: github:NixOS/nixpkgs/c555305170f8bdcc9d420912c04cdf3d6d61d08c?narHash=sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io%3D
+          FLAKE_OUTPUT: ${{ inputs.flake-output }}
+        run: |
+          set -uo pipefail
+          out="${RUNNER_TEMP}/nix-scan"
+          mkdir -p "${out}"
+          # The SBOM is built first, and a failure here is a tool failure: no SBOM, no scan.
+          nix shell "${NIXPKGS_REF}#sbomnix" -c sbomnix --cdx "${out}/sbom.cdx.json" "${FLAKE_OUTPUT}" || {
+            echo "::error::sbomnix failed - cannot build an SBOM for '${FLAKE_OUTPUT}'."
+            exit 1
+          }
+          set +e
+          nix shell "${NIXPKGS_REF}#sbomnix" -c vulnxscan --out "${out}/vulns.csv" "${FLAKE_OUTPUT}"
+          rc=$?
+          echo "rc=${rc}" >> "$GITHUB_OUTPUT"
+          echo "vulnxscan exited ${rc}"
+          exit 0
+
+      # `if: always()`: the SBOM and report are the evidence a reviewer needs to triage a
+      # red run, and they must survive it.
+      - name: Upload SBOM and vulnerability report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nix-scan
+          path: ${{ runner.temp }}/nix-scan/
+          if-no-files-found: error
+
+      - name: Triage results
+        env:
+          VULNX_RC: ${{ steps.scan.outputs.rc }}
+          REPORT: ${{ runner.temp }}/nix-scan/vulns.csv
+          REPORT_ONLY: ${{ inputs.report-only }}
+          GRACE_EXPIRES: ${{ inputs.grace-expires }}
+        run: |
+          set -uo pipefail
+          # Only a FINDING is downgradable by report-only. A non-zero vulnxscan exit, an
+          # empty rc (the scan step did not finish) or a missing report is a tool or
+          # network failure and fails hard in every mode: a lane that cannot run must
+          # never report green.
+          if [ "${VULNX_RC}" != "0" ]; then
+            echo "::error::vulnxscan exited '${VULNX_RC}' - a tool or network failure, not a"\
+                 "clean scan. Failing regardless of report-only."
+            exit 1
+          fi
+          if [ ! -f "${REPORT}" ]; then
+            echo "::error::vulnxscan exited 0 but wrote no report at ${REPORT} - not a clean scan."
+            exit 1
+          fi
+          # Findings = report rows not marked whitelisted. An empty report (header only,
+          # or no data) is a clean scan; a report that is not parseable CSV raises and
+          # fails the step.
+          findings="$(python3 - "${REPORT}" <<'PY'
+          import csv, sys
+          with open(sys.argv[1], newline="") as f:
+              reader = csv.DictReader(f, strict=True)
+              rows = list(reader)
+          if "vuln_id" not in (reader.fieldnames or []):
+              sys.exit("report has no vuln_id column")
+          print(sum(1 for r in rows if (r.get("whitelist") or "").strip().lower() != "true"))
+          PY
+          )" || {
+            echo "::error::could not parse ${REPORT} - failing rather than assuming clean."
+            exit 1
+          }
+          if [ "${findings}" = "0" ]; then
+            echo "nix-scan: no vulnerabilities reported."
+            exit 0
+          fi
+          echo "nix-scan: ${findings} vulnerability finding(s) in the runtime closure (report: vulns.csv in the nix-scan artifact)."
+          head -n 40 "${REPORT}"
+          if [ "${REPORT_ONLY}" != "true" ]; then
+            echo "::error::${findings} known vulnerability finding(s). See the report above and the nix-scan artifact."
+            exit 1
+          fi
+          today="$(date -u +%Y-%m-%d)"
+          if [ -z "${GRACE_EXPIRES}" ]; then
+            echo "::warning::Known vulnerabilities found, downgraded by report-only"\
+                 "adoption grace with NO EXPIRY. The check is not failing and nothing"\
+                 "will ever make it fail. Set 'grace-expires: YYYY-MM-DD', or clear the"\
+                 "findings and drop 'report-only'. See REMEDIATION.md."
+            exit 0
+          fi
+          # Fail CLOSED on a malformed date: a typo must not be the most permissive
+          # setting available.
+          case "${GRACE_EXPIRES}" in
+            [0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]) ;;
+            *)
+              echo "::error::grace-expires is '${GRACE_EXPIRES}', which is not YYYY-MM-DD."\
+                   "Failing closed rather than granting grace on an unparseable date."
+              exit 1
+              ;;
+          esac
+          # Lexicographic compare is exact for zero-padded ISO-8601; grace lasts through
+          # its final day.
+          if [[ "${GRACE_EXPIRES}" < "${today}" ]]; then
+            echo "::error::report-only grace EXPIRED on ${GRACE_EXPIRES} (today is"\
+                 "${today}). Findings now fail hard, as intended. Clear them, or move the"\
+                 "date deliberately and say why."
+            exit 1
+          fi
+          echo "::warning::Known vulnerabilities found. This repo runs the nix-scan lane in"\
+               "report-only adoption grace until ${GRACE_EXPIRES}, so the check is NOT"\
+               "failing. Fix them, then drop 'report-only'."
+          exit 0
