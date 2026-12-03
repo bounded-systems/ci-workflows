@@ -36,6 +36,7 @@
           ${pkgs.python3}/bin/python3 test/test_converter.py
           ${pkgs.python3}/bin/python3 test/check_embed_sync.py
           PATH=${pkgs.gitMinimal}/bin:$PATH ${pkgs.python3}/bin/python3 test/test_scan_posture.py
+          ${pkgs.python3}/bin/python3 test/test_lane_posture.py
           touch $out
         '';
 

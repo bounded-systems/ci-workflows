@@ -1,0 +1,252 @@
+name: sbom-scan
+
+# Reusable SBOM-first dependency scanning for bounded-systems (ci-workflows#43).
+#
+# THE IDEA: ONE SCAN OVER THE FINAL SBOM, NOT ONE SCAN PER ECOSYSTEM.
+# osv-scan.yml discovers lockfiles ecosystem by ecosystem and feeds each to the scanner.
+# This lane inverts that: Syft catalogs the whole checkout into ONE CycloneDX SBOM, the
+# SBOM is kept as a workflow artifact (it is a deliverable in its own right: an
+# inventory of what the repo ships), and osv-scanner then scans THAT file. A caller that
+# already built a better SBOM for part of its tree (e.g. sbomnix over a Nix closure,
+# which no lockfile walker can see) passes it as `sbom-path` and it is scanned too.
+#
+# SAME SUPPLY-CHAIN POLICY AS osv-scan.yml, for the same reasons (see its header):
+# the org enforces full-SHA pinning of actions, and a third-party action (e.g.
+# anchore/sbom-action) can invoke NESTED actions by tag, which SHA-pinning the parent
+# cannot exempt. So both tools are release binaries pinned by version + sha256, with no
+# children. The only `uses:` are first-party actions/* pinned by full SHA.
+#
+# WHY A REUSABLE WORKFLOW RATHER THAN AN APP: no vendor account, no API key, no
+# installed App; zero standing grants added to the org.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: Runner label for the scan job.
+        type: string
+        default: ubuntu-latest
+      scan-path:
+        description: >-
+          Directory Syft catalogs, relative to the repository root. The SBOM is written
+          outside the checkout, so it never catalogs itself.
+        type: string
+        default: "."
+      # No `ref` input, deliberately (unlike osv-scan.yml): a caller-chosen checkout ref
+      # is what CodeQL flags as an untrusted checkout. This lane always scans the commit
+      # that triggered the caller.
+      generate-sbom:
+        description: >-
+          Generate the Syft SBOM (default). Set false only together with `sbom-path`,
+          when the caller's own SBOM is the complete inventory and a Syft pass over the
+          checkout would add noise rather than coverage.
+        type: boolean
+        default: true
+      sbom-path:
+        description: >-
+          Optional path (relative to the repository root) of an SBOM the caller already
+          built, e.g. sbomnix output for a Nix closure. It must be CycloneDX or SPDX
+          JSON named `*.cdx.json` or `*.spdx.json` (that is how osv-scanner recognizes
+          it) and must exist in the checkout; a missing file fails hard. It is scanned in
+          addition to the Syft SBOM (or instead of it when `generate-sbom` is false) and
+          uploaded in the same artifact.
+        type: string
+        default: ""
+      report-only:
+        description: >-
+          Downgrade VULNERABILITY findings from a hard failure to a warning. This is an
+          ADOPTION GRACE SETTING, not a posture choice: see osv-scan.yml and
+          REMEDIATION.md. Tool and network failures still fail hard regardless.
+        type: boolean
+        default: false
+      grace-expires:
+        description: >-
+          Date (YYYY-MM-DD) on which `report-only` grace stops applying. From this date
+          findings fail hard again. Omit and the grace is unbounded (allowed, but the
+          lane warns on every run). A malformed value fails CLOSED. Same semantics as
+          osv-scan.yml. Has no effect unless `report-only` is true.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    name: sbom-scan
+    runs-on: ${{ inputs.runs-on }}
+    steps:
+      # Same pin as osv-scan.yml and the org's repo-standard.yml.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Version and digest are deliberately NOT inputs: they are a matched pair (see
+      # osv-scan.yml). Bumping a tool is an edit to this file, reviewed once.
+      #
+      # Provenance: the digest was computed by downloading the release asset and running
+      # sha256sum, then cross-checked against the upstream-published checksums file
+      # (https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_checksums.txt),
+      # which lists the same value for syft_1.57.2_linux_amd64.tar.gz. Unlike osv-scanner,
+      # Syft publishes that checksums file; it lives next to the asset it vouches for, so
+      # it catches corruption and mismatched mirrors, not a compromised release. The
+      # digest is the control; re-derive it on every bump.
+      - name: Install syft v1.57.2 (digest-pinned)
+        env:
+          SYFT_VERSION: v1.57.2
+          SYFT_SHA256: ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "${RUNNER_TEMP}/syft.tar.gz" \
+            "https://github.com/anchore/syft/releases/download/${SYFT_VERSION}/syft_${SYFT_VERSION#v}_linux_amd64.tar.gz"
+          echo "${SYFT_SHA256}  ${RUNNER_TEMP}/syft.tar.gz" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/syft.tar.gz" -C /usr/local/bin syft
+          syft --version
+
+      # Same version and digest as osv-scan.yml; its provenance (SLSA bundle verified
+      # against this exact digest) is recorded there. Bump both files together.
+      - name: Install osv-scanner v2.4.0 (digest-pinned)
+        env:
+          OSV_VERSION: v2.4.0
+          OSV_SHA256: 15314940c10d26af9c6649f150b8a47c1262e8fc7e17b1d1029b0e479e8ed8a0
+        run: |
+          set -euo pipefail
+          curl -sSfL -o /usr/local/bin/osv-scanner \
+            "https://github.com/google/osv-scanner/releases/download/${OSV_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SHA256}  /usr/local/bin/osv-scanner" | sha256sum -c -
+          chmod +x /usr/local/bin/osv-scanner
+          osv-scanner --version
+
+      # Builds the list of SBOMs to scan and fails hard on a configuration that would
+      # scan nothing: "no SBOM" must never look like "scanned and clean".
+      - name: Build SBOM(s)
+        id: sbom
+        env:
+          GENERATE: ${{ inputs.generate-sbom }}
+          SCAN_PATH: ${{ inputs.scan-path }}
+          SBOM_PATH: ${{ inputs.sbom-path }}
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/sbom"
+          mkdir -p "${out}"
+          files=()
+          if [ "${GENERATE}" = "true" ]; then
+            # One SBOM for the whole checkout. SYFT_CHECK_FOR_APP_UPDATE=false keeps the
+            # run from phoning home to anchore for a newer version.
+            (cd "${SCAN_PATH}" && SYFT_CHECK_FOR_APP_UPDATE=false \
+              syft scan dir:. --exclude './.git' -o "cyclonedx-json=${out}/syft.cdx.json")
+            files+=("${out}/syft.cdx.json")
+          fi
+          if [ -n "${SBOM_PATH}" ]; then
+            case "${SBOM_PATH}" in
+              *.cdx.json|*.spdx.json) ;;
+              *)
+                echo "::error::sbom-path '${SBOM_PATH}' must end in .cdx.json or .spdx.json -"\
+                     "osv-scanner recognizes an SBOM by that name."
+                exit 1
+                ;;
+            esac
+            if [ ! -f "${SBOM_PATH}" ]; then
+              echo "::error::sbom-path '${SBOM_PATH}' does not exist in the checkout."
+              exit 1
+            fi
+            cp "${SBOM_PATH}" "${out}/caller-$(basename "${SBOM_PATH}")"
+            files+=("${out}/caller-$(basename "${SBOM_PATH}")")
+          fi
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::generate-sbom is false and no sbom-path was given - nothing to scan."
+            exit 1
+          fi
+          {
+            echo 'args<<EOF'
+            for f in "${files[@]}"; do echo "--lockfile=$f"; done
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+          printf 'sbom-scan: %d SBOM(s):\n' "${#files[@]}"
+          for f in "${files[@]}"; do
+            printf '  %s (%s bytes, %s components)\n' "$f" "$(wc -c < "$f")" \
+              "$(grep -c '"purl"' "$f" || true)"
+          done
+
+      # `if: always()` so the inventory is kept even when the scan below goes red: the
+      # SBOM is the evidence a reviewer needs to triage the finding.
+      - name: Upload SBOM(s)
+        if: ${{ always() && steps.sbom.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/sbom/
+          if-no-files-found: error
+
+      - name: Scan SBOM(s) for known vulnerabilities
+        env:
+          REPORT_ONLY: ${{ inputs.report-only }}
+          GRACE_EXPIRES: ${{ inputs.grace-expires }}
+          TARGETS: ${{ steps.sbom.outputs.args }}
+        run: |
+          set -uo pipefail
+          # Refuse to scan nothing: the Build step fails on an empty list, so an empty
+          # one here means that gate broke. A lane that cannot run must never be green.
+          if [ -z "${TARGETS}" ]; then
+            echo "::error::scan step ran with an empty target list."
+            exit 1
+          fi
+          mapfile -t sbomargs <<< "${TARGETS}"
+          # `set +e` is LOAD-BEARING: GitHub runs steps as `bash -e {0}`, so errexit is on
+          # from the command line and would kill the script at osv-scanner's exit 1,
+          # before the triage below (the bug osv-scan.yml's grace flag once had).
+          set +e
+          # `scan source` with explicit --lockfile targets, the same invocation shape
+          # osv-scan.yml uses for its converted deno.lock SBOMs; the SBOMs are matched by
+          # their .cdx.json / .spdx.json names. Accepted findings: osv-scanner.toml with an
+          # [[IgnoredVulns]] entry and an ignoreUntil, per REMEDIATION.md rung 4.
+          osv-scanner scan source "${sbomargs[@]}"
+          rc=$?
+          set -e
+          # Exit codes are triaged, not propagated: 1 = vulnerabilities found (the only
+          # downgradable outcome); anything else non-zero is a tool, network or usage
+          # failure and fails hard in every mode.
+          if [ "$rc" -eq 0 ]; then
+            exit 0
+          elif [ "$rc" -eq 1 ]; then
+            if [ "${REPORT_ONLY}" = "true" ]; then
+              today="$(date -u +%Y-%m-%d)"
+              if [ -z "${GRACE_EXPIRES}" ]; then
+                echo "::warning::Known vulnerabilities found, downgraded by report-only"\
+                     "adoption grace with NO EXPIRY. The check is not failing and nothing"\
+                     "will ever make it fail. Set 'grace-expires: YYYY-MM-DD', or clear the"\
+                     "findings and drop 'report-only'. See REMEDIATION.md."
+                exit 0
+              fi
+              # Fail CLOSED on a malformed date: a typo must not be the most permissive
+              # setting available.
+              case "${GRACE_EXPIRES}" in
+                [0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]) ;;
+                *)
+                  echo "::error::grace-expires is '${GRACE_EXPIRES}', which is not"\
+                       "YYYY-MM-DD. Failing closed rather than granting grace on an"\
+                       "unparseable date."
+                  exit 1
+                  ;;
+              esac
+              # Lexicographic compare is exact for zero-padded ISO-8601; grace lasts
+              # through its final day.
+              if [[ "${GRACE_EXPIRES}" < "${today}" ]]; then
+                echo "::error::report-only grace EXPIRED on ${GRACE_EXPIRES} (today is"\
+                     "${today}). Findings now fail hard, as intended. Clear them per"\
+                     "REMEDIATION.md, or move the date deliberately and say why."
+                exit 1
+              fi
+              echo "::warning::Known vulnerabilities found. This repo runs the SBOM scan"\
+                   "lane in report-only adoption grace until ${GRACE_EXPIRES}, so the"\
+                   "check is NOT failing. Fix them per REMEDIATION.md, then drop"\
+                   "'report-only'."
+              exit 0
+            fi
+            exit 1
+          else
+            echo "::error::osv-scanner exited $rc - this is a tool or network failure, not"\
+                 "a clean scan. Failing regardless of report-only: a lane that cannot run"\
+                 "must never report green."
+            exit "$rc"
+          fi

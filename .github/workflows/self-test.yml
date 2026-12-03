@@ -40,6 +40,26 @@ jobs:
   scan:
     uses: ./.github/workflows/osv-scan.yml
 
+  # sbom-scan and code-scan run end to end against this repo, for the same reason as
+  # `scan`: the pinned digests (syft, gitleaks, the Semgrep image) must still match what
+  # upstream serves, and the lanes must still run, before ~87 callers find out. Semgrep
+  # fetches its registry rules at run time, so a Monday-cron red here can be the ruleset
+  # moving rather than the code; that is the lane's documented posture, not a flake.
+  sbom-scan:
+    uses: ./.github/workflows/sbom-scan.yml
+
+  # This repo's own tree has two pre-existing Semgrep p/default findings (dependabot.yml
+  # missing `cooldown`; a dynamic urllib use in tools/caller-pins.py). Clearing them is
+  # separate work from adding the lane, so the self-test runs in DATED adoption grace,
+  # exactly as a real adopter would: findings are visible as warnings, the lane still
+  # fails hard on a tool failure, and the grace expires on its own. Hard-fail behavior is
+  # pinned by test/test_lane_posture.py. gitleaks has no findings here.
+  code-scan:
+    uses: ./.github/workflows/code-scan.yml
+    with:
+      report-only: true
+      grace-expires: "2027-02-28"
+
   # Exercises env-check-drift.yml end to end against this repo's own canonical file.
   # ci-workflows has no .claude/hooks/ of its own, so `path` points at tools/ — the
   # bytes are the same ones every caller is measured against, so a pass here means the
@@ -169,6 +189,9 @@ jobs:
       # plain `bash` passed anyway. This is that gap, closed.
       - name: Scan posture — exit-code triage under bash -e
         run: python3 test/test_scan_posture.py
+      # Same bash -e triage check for the sbom-scan and code-scan lanes (ci-workflows#43).
+      - name: Lane posture — sbom-scan and code-scan exit-code triage under bash -e
+        run: python3 test/test_lane_posture.py
       # The pure half of the caller-pin reconciler: extraction and classification.
       # The census itself needs the network and the org, so it lives in
       # caller-pins.yml — but the rule that a stale pin is a VALID commit, and that
