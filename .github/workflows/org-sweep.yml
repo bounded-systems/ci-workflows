@@ -113,6 +113,9 @@ jobs:
       - name: Scan dependencies (osv-scanner)
         run: |
           set -uo pipefail
+          # GitHub runs steps under `bash -e`; `set -u` does not turn that off, and a tool's
+          # nonzero exit (findings) must be recorded, not kill the step.
+          set +e
           : > "${OUT}/rc.tsv"
           osv-scanner scan source -r --format json "${OUT}/clones" > "${OUT}/osv.json" 2> "${OUT}/osv.err"
           rc=$?
@@ -123,6 +126,9 @@ jobs:
       - name: Scan for secrets (gitleaks, dir mode)
         run: |
           set -uo pipefail
+          # GitHub runs steps under `bash -e`; `set -u` does not turn that off, and a tool's
+          # nonzero exit (findings) must be recorded, not kill the step.
+          set +e
           for d in "${OUT}"/clones/*/; do
             name="$(basename "${d}")"
             gitleaks dir --no-banner --redact --exit-code 2 \
@@ -133,6 +139,9 @@ jobs:
       - name: Audit workflows (zizmor)
         run: |
           set -uo pipefail
+          # GitHub runs steps under `bash -e`; `set -u` does not turn that off, and a tool's
+          # nonzero exit (findings) must be recorded, not kill the step.
+          set +e
           for d in "${OUT}"/clones/*/; do
             name="$(basename "${d}")"
             (cd "${d}" && zizmor --offline --persona regular --format json --no-progress --color never .) \
