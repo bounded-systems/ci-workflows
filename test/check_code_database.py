@@ -47,7 +47,7 @@ def check_syntax(d, language, min_files, ast_parser):
             if not fh.read().lstrip().startswith("("):
                 fail("cst for %s is not an S-expression" % e["file"])
     print("ok: %s ast=%s %s cst=%s files=%d" % (
-        language, meta["ast"]["parser"], meta["ast"]["version"], meta["cst"]["version"],
+        language, meta["ast"]["tool"], meta["ast"]["version"], meta["cst"]["version"],
         meta["ast"]["files"]))
 
 

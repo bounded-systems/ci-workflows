@@ -316,7 +316,7 @@ let
         t0=$(date +%s.%N)
         while IFS= read -r rel; do
           mkdir -p "$out/cst/$(dirname "$rel")"
-          if tree-sitter parse --config-path "$TMPDIR/ts/config.json" "$SRC/$rel" > "$out/cst/$rel.sexp" 2> "$TMPDIR/work/err"; then ok=true; else ok=false; fi
+          if tree-sitter parse --config-path "$TMPDIR/ts/config.json" "$SRC/$rel" > "$out/cst/$rel.sexp" 2> "$TMPDIR/work/err"; then ok=true; else ok=false; echo "tree-sitter failed on $rel:" >&2; cat "$TMPDIR/work/err" >&2; fi
           jq -nc --arg f "$rel" --argjson ok $ok '{file:$f, parser:"tree-sitter", ok:$ok}' >> "$TMPDIR/work/cst-index.jsonl"
         done < "$TMPDIR/work/files.txt"
         t1=$(date +%s.%N)
