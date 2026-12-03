@@ -53,6 +53,22 @@ on:
         required: false
         default: "false"
         type: string
+      fail-on-missing:
+        description: >-
+          Fail the run when any repo has a security concern with no owning lane
+          (concerns.yml). Default false: the fleet is knowingly mid-migration, and
+          a lane that is red every week for a known reason teaches people to
+          ignore it.
+        required: false
+        default: "false"
+        type: string
+      extra-repos:
+        description: >-
+          Comma-separated owner/name repos to add to the concerns census (non-org
+          repos). Needs a token that can read them; unreadable ones are reported.
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -89,6 +105,28 @@ jobs:
           [ "${FAIL_ON_LAG}" = "true" ] && args+=(--fail-on-lag)
           python3 tools/caller-pins.py "${args[@]}" | tee census.txt
 
+      # CONCERNS CENSUS (report-only). Unlike the pin census this starts from EVERY
+      # repo, not just those with a deps.yml, and asks whether each security
+      # concern in concerns.yml has exactly one owning lane. It lists each repo's
+      # workflows through the API, which needs a token (60/hour unauthenticated).
+      # The only credential this workflow has is github.token, so that is what is
+      # used: it reads public repos, and a private repo it cannot read is printed
+      # as `unreadable` rather than counted as clean. No new credential or broker
+      # entry. Set only on this step; the pin census above stays unauthenticated.
+      - name: Concerns census
+        id: concerns
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAIL_ON_MISSING: ${{ inputs.fail-on-missing || 'false' }}
+          EXTRA_REPOS: ${{ inputs.extra-repos || '' }}
+        run: |
+          set -euo pipefail
+          args=(--concerns)
+          [ "${FAIL_ON_MISSING}" = "true" ] && args+=(--fail-on-missing)
+          [ -n "${EXTRA_REPOS}" ] && args+=(--extra-repos "${EXTRA_REPOS}")
+          python3 tools/caller-pins.py "${args[@]}" | tee concerns.txt
+
       - name: Summarise
         if: always()
         run: |
@@ -97,5 +135,11 @@ jobs:
             echo
             echo '```'
             cat census.txt || echo "(census did not produce output)"
+            echo '```'
+            echo
+            echo "## security concerns (concerns.yml)"
+            echo
+            echo '```'
+            cat concerns.txt || echo "(concerns census did not produce output)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

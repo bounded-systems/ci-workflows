@@ -95,6 +95,14 @@
           ${pkgs.python3}/bin/python3 test/test_caller_pins.py
           touch $out
         '';
+
+        # The concerns census's classification (MISSING / DUPLICATE / BUILD-IN-PR)
+        # over synthetic workflow text. Pure and offline, like caller-pins above.
+        concerns-census = pkgs.runCommand "concerns-census" { } ''
+          cd ${self}
+          ${pkgs.python3}/bin/python3 test/test_concerns_census.py
+          touch $out
+        '';
       });
 
       devShells = forAll (pkgs: {

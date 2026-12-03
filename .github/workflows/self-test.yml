@@ -216,3 +216,7 @@ jobs:
       # the part worth pinning.
       - name: Caller-pin extraction and classification
         run: python3 test/test_caller_pins.py
+      # The concerns census's classification (MISSING / DUPLICATE / BUILD-IN-PR) over
+      # synthetic workflow text; the same test the flake's concerns-census check runs.
+      - name: Concerns census classification
+        run: python3 test/test_concerns_census.py
