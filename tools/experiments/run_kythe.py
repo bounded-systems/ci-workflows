@@ -129,7 +129,7 @@ def run_go(kythe, subject, out):
 
 def main(subjects_dir, out):
     t = time.time()
-    out = pathlib.Path(out)
+    out = pathlib.Path(out).resolve()  # the extractor runs with the subject as cwd
     out.mkdir(parents=True, exist_ok=True)
     kythe = pathlib.Path(os.environ["KYTHE_DIR"])
     indexers = sorted(p.name for p in (kythe / "indexers").iterdir())
