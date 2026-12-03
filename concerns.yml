@@ -29,6 +29,12 @@ concerns:
     status: planned
     plan: package mirror admits a pinned version only after osv + OpenSSF MAL scan, a release-age cooldown and a provenance check; builds resolve only from the mirror
 
+  - concern: lockfile-provenance
+    stage: intake
+    domain: supply-chain
+    status: planned
+    plan: the intake lane resolves a changed manifest against the mirror, commits the lockfile signed as the CI identity, and attests its blob hash (actions/attest-build-provenance); people and agents never write lockfiles
+
   # --- push: the gateway, before anything leaves the machine ---------------------------
   - concern: secrets-at-push
     stage: push
@@ -45,6 +51,8 @@ concerns:
     domain: security
     conflicts: [osv-scan.yml, osv-scanner-inline, dependency-review-action, dependabot-alerts]
     # All ecosystems, including OpenSSF MAL. osv-scan.yml is deprecated (ci-workflows#56).
+    # Dependabot alerts and security updates are off org-wide (code-security
+    # configuration "Bounded baseline", 2026-12-03).
     # dependabot-alerts is a repo setting: not detectable from workflow files.
 
   - concern: nix-inputs
@@ -105,7 +113,7 @@ concerns:
     stage: pr
     domain: supply-chain
     status: planned
-    plan: lockfile-lint (https only, allowed registries, integrity hashes present); cargo-deny sources; a lockfile that resolves outside the mirror is a finding
+    plan: every manifest with dependencies has a lockfile (14 missing on 2026-12-03); lockfile-lint (https only, allowed registries, integrity hashes present); cargo-deny sources; a lockfile that resolves outside the mirror, or whose blob lacks the intake attestation, is a finding
 
   - concern: dependency-policy
     stage: pr
@@ -186,6 +194,12 @@ concerns:
     domain: performance
     status: planned
     plan: criterion / hyperfine / bundle size against the previous main; a regression past a threshold blocks release
+
+  - concern: dev-environment
+    stage: merge
+    domain: performance
+    status: planned
+    plan: main builds each repo's dependency closure from its lockfile as fixed-output derivations (importNpmLock, crane vendored deps, a DENO_DIR) and pushes it to the binary cache; dev shells download it, nothing installs locally
 
   # --- staging: the running app --------------------------------------------------------
   - concern: dast
