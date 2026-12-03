@@ -24,9 +24,94 @@
     let
       systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
       forAll = f: nixpkgs.lib.genAttrs systems (s: f nixpkgs.legacyPackages.${s});
+
+      # code-database (nix/code-database.nix). CodeQL is unfree, so this nixpkgs allows
+      # that ONE package and nothing else; the rest of the flake keeps legacyPackages.
+      cdb = system:
+        import ./nix/code-database.nix {
+          pkgs = import nixpkgs {
+            inherit system;
+            config.allowUnfreePredicate = p: builtins.elem (nixpkgs.lib.getName p) [ "codeql" ];
+          };
+        };
+
+      # Query packs, pinned as fixed-output derivations, versions matching CodeQL CLI
+      # 2.21.1 (the github/codeql tag codeql-cli/v2.21.1). The hash is of the downloaded
+      # package cache; bumping a pack is a version and hash change here.
+      packsFor = system:
+        let c = cdb system; in {
+          javascript = c.codeqlPack {
+            name = "javascript";
+            packs = [ "codeql/javascript-queries@1.5.3" ];
+            hash = "sha256-daKXk7C/1Ygb9ZFHNbJ9DDObCIS7dFFKy6xZZniTsAI=";
+          };
+          python = c.codeqlPack {
+            name = "python";
+            packs = [ "codeql/python-queries@1.4.7" ];
+            hash = "sha256-qLIJem81BZ8nnszpX5bTl+WDoptEhxVa2DGCYKJ8aE4=";
+          };
+        };
+
+      fixtures = self + "/test/fixtures/code-database";
+      codeDatabaseChecks = system:
+        let
+          c = cdb system;
+          pkgs = nixpkgs.legacyPackages.${system};
+          check = name: deps: script:
+            pkgs.runCommand name { nativeBuildInputs = [ pkgs.python3 ]; } ''
+              ${script}
+              touch $out
+            '';
+          chk = "${pkgs.python3}/bin/python3 ${self}/test/check_code_database.py";
+          syntax = language: src: min: parser:
+            let s = c.syntaxTrees { inherit src language; };
+            in check "code-database-syntax-${language}" [ s ] "${chk} syntax ${s} ${language} ${toString min} ${parser}";
+          linux = nixpkgs.legacyPackages.${system}.stdenv.isLinux;
+          packs = packsFor system;
+          db = language: src: min: scipTool: extra:
+            let d = c.codeDatabase ({ inherit src language; } // extra);
+            in { inherit d; check = check "code-database-db-${language}" [ d ] "${chk} db ${d} ${language} ${toString min} ${scipTool}"; };
+          tsDb = db "javascript-typescript" (fixtures + "/ts") 4 "" { };
+          pyDb = db "python" (fixtures + "/py") 3 "" { };
+          goDb = db "go" (fixtures + "/go") 2 "scip-go" { buildCommand = "go build ./..."; buildInputs = [ pkgs.go ]; };
+          analyze = d: pack: queries: rule: files:
+            let a = c.codeqlAnalyze { db = d; packs = pack; inherit queries; };
+            in check "code-database-analyze-${d.language}" [ a ] "${chk} sarif ${a}/results.sarif ${rule} ${files}";
+        in
+        # tree-sitter + native parsers need no CodeQL: they run on every system.
+        {
+          code-database-syntax-ts = syntax "javascript-typescript" (fixtures + "/ts") 4 "typescript-compiler-api";
+          code-database-syntax-py = syntax "python" (fixtures + "/py") 4 "python-ast";
+          code-database-syntax-go = syntax "go" (fixtures + "/go") 2 "go/ast";
+          # scip: only Go has an indexer in nixpkgs (scip-go); TS and Python do not.
+          code-database-scip-go =
+            let s = c.scipIndex { src = fixtures + "/go"; language = "go"; };
+            in check "code-database-scip-go" [ s ] "${chk} scip ${s} scip-go";
+        }
+        # The CodeQL half is Linux-only: its tracer and extractors are Linux-first and the
+        # Linux CI runner is the proof.
+        // nixpkgs.lib.optionalAttrs linux {
+          code-database-db-ts = tsDb.check;
+          code-database-db-py = pyDb.check;
+          code-database-db-go = goDb.check;
+          code-database-analyze-ts = analyze tsDb.d packs.javascript
+            [ "codeql/javascript-queries:Security/CWE-078/CommandInjection.ql" ]
+            "js/command-line-injection" "server.ts shell.ts";
+          code-database-analyze-py = analyze pyDb.d packs.python
+            [ "codeql/python-queries:Security/CWE-078/CommandInjection.ql" ]
+            "py/command-line-injection" "app.py shell.py";
+        };
     in
     {
-      checks = forAll (pkgs: {
+      # lib.<system>.{codeDatabase, codeqlAnalyze, codeqlPack, codeqlDb, syntaxTrees}:
+      # per system because the derivations they build are.
+      lib = nixpkgs.lib.genAttrs systems (s:
+        let c = cdb s; in {
+          inherit (c) codeDatabase codeqlAnalyze codeqlPack codeqlDb syntaxTrees;
+          packs = packsFor s;
+        });
+
+      checks = nixpkgs.lib.mapAttrs (s: base: base // codeDatabaseChecks s) (forAll (pkgs: {
         # Mirrors self-test's `converter` job, step for step. git on PATH for the
         # posture suite only: its Discovery tests run the workflow's `git ls-files`
         # target discovery against synthesized repos (offline — init/add only), the
@@ -121,7 +206,7 @@
           ${pkgs.python3}/bin/python3 test/test_concerns_census.py
           touch $out
         '';
-      });
+      }));
 
       devShells = forAll (pkgs: {
         default = pkgs.mkShell { packages = [ pkgs.python3 ]; };
