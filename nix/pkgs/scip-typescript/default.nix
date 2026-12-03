@@ -18,9 +18,10 @@ buildNpmPackage rec {
   };
   sourceRoot = "package";
 
-  # postPatch also runs in the dependency-cache derivation, which has no jq on PATH
+  # postPatch also runs in the dependency-cache derivation, which has no jq on PATH.
+  # `scripts` goes too: the tarball's `prepare` runs yarn, and npm install runs it.
   postPatch = ''
-    ${jq}/bin/jq 'del(.devDependencies)' package.json > package.json.new && mv package.json.new package.json
+    ${jq}/bin/jq 'del(.devDependencies, .scripts)' package.json > package.json.new && mv package.json.new package.json
     cp ${./package-lock.json} package-lock.json
   '';
   npmDepsHash = "sha256-IlLE3YUCyhHSV2Rz2frdp5tSPg+A3vsKcRWaMnIHlfw=";
