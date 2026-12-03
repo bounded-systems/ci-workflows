@@ -12,7 +12,7 @@ With ~87 public repos to serve, a shared workflow has to live somewhere public.
 |---|---|
 | `.github/workflows/osv-scan.yml` | Scans a repo's dependency lockfiles against the OSV database. Hard-fails on a known vulnerability. |
 | `.github/workflows/sbom-scan.yml` | One Syft CycloneDX SBOM over the whole checkout (uploaded as an artifact), scanned once with osv-scanner. Optional `sbom-path` adds a caller-built SBOM (e.g. sbomnix for a Nix closure). Same `report-only` / `grace-expires` posture as `osv-scan`. |
-| `.github/workflows/code-scan.yml` | Scans the repo's **own** code, not its dependencies: gitleaks over full git history and Semgrep OSS (`p/default`, rules fetched from the registry at run time). Same `report-only` / `grace-expires` posture. |
+| `.github/workflows/code-scan.yml` | Scans the repo's **own** code, not its dependencies: gitleaks over full git history, Semgrep OSS (`p/default`, rules fetched from the registry at run time) and zizmor (GitHub Actions workflow security, offline, `regular` persona). Same `report-only` / `grace-expires` posture. |
 | `.github/workflows/nix-scan.yml` | Scans a Nix flake output's runtime closure: sbomnix builds a CycloneDX SBOM and `vulnxscan` checks it (vulnix/NVD, grype, OSV, which also carries OpenSSF `MAL-*` malicious-package records). Takes `flake-output`; same `report-only` / `grace-expires` posture as `osv-scan`. Uploads the SBOM and report as the `nix-scan` artifact. |
 | `.github/workflows/env-check-drift.yml` | Fails when a caller's vendored `.claude/hooks/cloud-env-check.mjs` has drifted from `tools/cloud-env-check.mjs` here. |
 | `.github/workflows/env-record.yml` | Fails when a caller's `.claude/cloud-environment.json` records a handshake digest that disagrees with its own contents. |

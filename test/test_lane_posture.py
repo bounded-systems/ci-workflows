@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Exit-code triage for sbom-scan.yml and code-scan.yml, extracted from the workflows and
+# Exit-code triage for sbom-scan.yml and code-scan.yml (gitleaks, semgrep, zizmor), extracted from the workflows and
 # run under `bash -e` exactly as GitHub runs steps (see test_scan_posture.py for why -e
 # matters). Same property as osv-scan: report-only downgrades FINDINGS and nothing else;
 # a tool failure, an expired grace or a malformed grace date fails hard.
@@ -75,13 +75,18 @@ class SbomScanPosture(GraceMixin, unittest.TestCase):
 class CodeScanPosture(GraceMixin, unittest.TestCase):
     SCRIPT = extract_step("code-scan.yml", "Triage results")
 
-    def run_step(self, gitleaks, semgrep, report_only="false", grace=""):
+    def run_step(self, gitleaks, semgrep, report_only="false", grace="", zizmor="0"):
         return run_script(self.SCRIPT, {"GITLEAKS_RC": gitleaks, "SEMGREP_RC": semgrep,
+                                        "ZIZMOR_RC": zizmor,
                                         "REPORT_ONLY": report_only, "GRACE_EXPIRES": grace})
 
     def test_grace_matrix_each_tool(self):
         self.assert_grace(lambda ro, g, f: self.run_step("2" if f else "0", "0", ro, g), "gitleaks")
         self.assert_grace(lambda ro, g, f: self.run_step("0", "1" if f else "0", ro, g), "semgrep")
+        # zizmor reports findings as 11-14 (highest severity); every one is a finding.
+        for code in ("11", "12", "13", "14"):
+            self.assert_grace(lambda ro, g, f: self.run_step("0", "0", ro, g, code if f else "0"),
+                              f"zizmor {code}")
 
     def test_tool_failure_always_fails(self):
         # gitleaks 1 is its tool-error code (leaks are 2 via --exit-code 2); semgrep 2+ is fatal.
@@ -89,9 +94,17 @@ class CodeScanPosture(GraceMixin, unittest.TestCase):
             p = self.run_step(gl, sg, "true", "2999-01-01")
             self.assertEqual(p.returncode, 1, f"gitleaks={gl!r} semgrep={sg!r}")
 
+    def test_zizmor_tool_failure_always_fails(self):
+        # 1 audit error, 2 usage, 3 no inputs, 10 (retired), 15+ and empty are not findings.
+        for zz in ("1", "2", "3", "10", "15", "126", "127", ""):
+            p = self.run_step("0", "0", "true", "2999-01-01", zz)
+            self.assertEqual(p.returncode, 1, f"zizmor={zz!r}")
+
     def test_finding_in_one_tool_is_not_hidden_by_the_other_being_clean(self):
         self.assertEqual(self.run_step("2", "0").returncode, 1)
         self.assertEqual(self.run_step("0", "1").returncode, 1)
+        self.assertEqual(self.run_step("0", "0", zizmor="12").returncode, 1)
+        self.assertEqual(self.run_step("2", "1", "true", "2999-01-01", "13").returncode, 0)
 
 
 if __name__ == "__main__":
