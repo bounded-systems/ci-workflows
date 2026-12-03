@@ -1,4 +1,6 @@
-# Declared security concerns: each has exactly ONE owning lane or tool.
+# Declared security concerns: each has exactly ONE owning lane or tool, at ONE stage.
+# PIPELINE.md is the prose spec; this file is its data. A concern added here must be
+# named in PIPELINE.md too (test/test_concerns_census.py checks both directions).
 # Policy (Bobby, 2026-12-02): every concern has exactly one owner; PR CI is static
 # analysis only, with no builds. tools/caller-pins.py --concerns reads this file
 # and reports, per repo, MISSING (no owner used), DUPLICATE (two or more tools on
@@ -8,22 +10,34 @@
 # maps, values are scalars or inline [a, b] lists. Tool ids must be keys of
 # TOOL_PATTERNS in tools/caller-pins.py, which holds how each is detected.
 #
-# stage:   pr | post-merge. Only `pr` concerns with an owner are judged.
+# stage:   push | pr | merge | staging | live | scheduled (PIPELINE.md, in that order).
+#          Only `pr` concerns carry an `owner`, because only they are detectable from
+#          a repo's workflow files and judged by the census.
+# plan:    free text: the intended owner for a concern not yet judged (any stage).
 # status:  active (default) | planned (declared, not yet judged).
-# known-duplicate: conflicting tools reported as duplicates but NOT yet decided
-#          against (shown as "pending decision", not an error).
+# known-duplicate: conflicting tools reported as duplicates but NOT yet retired
+#          (shown as "pending decision", not an error).
 concerns:
+  # --- push: the gateway, before anything leaves the machine ---------------------
+  - concern: secrets-at-push
+    stage: push
+    status: planned
+    plan: hooksmith pre-push gitleaks (hooksmith#157), same pinned gitleaks as code-scan
+    # A backstop, not the owner of committed-secrets: --no-verify, the web UI and
+    # unconfigured machines bypass it, and code-scan at pr catches those.
+
+  # --- pr: static analysis only, no build ------------------------------------------
   - concern: dependency-vulnerabilities
     owner: sbom-scan.yml
     stage: pr
     conflicts: [osv-scan.yml, osv-scanner-inline, dependency-review-action, dependabot-alerts]
-    # All ecosystems, including OpenSSF MAL. osv-scan.yml is being superseded.
+    # All ecosystems, including OpenSSF MAL. osv-scan.yml is deprecated (ci-workflows#56).
     # dependabot-alerts is a repo setting: not detectable from workflow files.
 
   - concern: nix-inputs
     owner: nix-scan.yml
     stage: pr
-    # Works from the derivation graph, without building.
+    # Works from the derivation graph (sbomnix --buildtime), without building.
 
   - concern: licenses
     owner: sbom-scan.yml
@@ -35,15 +49,16 @@ concerns:
     owner: gitleaks
     stage: pr
     conflicts: [trufflehog]
-    # gitleaks runs inside code-scan.yml.
+    # gitleaks runs inside code-scan.yml. GitHub push protection is on for public repos.
 
   - concern: code-bug-patterns
     owner: semgrep
     stage: pr
     conflicts: [codeql]
     known-duplicate: [codeql]
-    # Semgrep runs inside code-scan.yml. CodeQL retirement is NOT yet approved by
-    # Bobby: a known duplicate pending decision, not an error.
+    # Semgrep runs inside code-scan.yml. CodeQL retirement is approved by Bobby
+    # (2026-12-02) once Semgrep runs in every repo through required-baseline; until
+    # then CodeQL is a known duplicate, not an error.
 
   - concern: workflow-security
     owner: zizmor
@@ -57,24 +72,69 @@ concerns:
   - concern: iac-misconfiguration
     owner: iac-scan.yml
     stage: pr
-    # Lane is being added separately; it may not be on main yet.
+    # Trivy config + TFLint; required-baseline runs it when the repo has *.tf files.
 
-  - concern: tofu-plan
-    stage: post-merge
-    # Hits the live API, so it does not belong in PR CI.
+  # --- merge: safe to build, then build; never deploys -----------------------------
+  - concern: build
+    stage: merge
+    status: planned
+    plan: nix build of the evaluated .drv after the pr lanes re-pass on the merge sha
 
   - concern: runtime-closure
-    stage: post-merge
-    # No owner yet.
+    stage: merge
+    status: planned
+    plan: sbomnix + vulnxscan over the BUILT runtime closure (the pr lane sees build-time only)
 
   - concern: image
-    stage: post-merge
-    # No owner yet.
+    stage: merge
+    status: planned
+    plan: Trivy/Grype over built OCI images
+
+  - concern: tofu-plan
+    stage: merge
+    status: planned
+    plan: tofu plan against live state, plan reviewed, no apply
+    # Hits the live API, so it does not belong in PR CI.
 
   - concern: fuzzing
-    stage: post-merge
-    # No owner yet.
+    stage: merge
+    status: planned
+    plan: cargo-fuzz / go fuzz / atheris on parsers, time-boxed
 
+  # --- staging: the running app ------------------------------------------------------
   - concern: dast
-    stage: post-merge
-    # No owner yet.
+    stage: staging
+    status: planned
+    plan: ZAP baseline / nuclei against the staging deploy
+
+  - concern: api-security
+    stage: staging
+    status: planned
+    plan: schemathesis against the staging OpenAPI
+
+  # --- live: real accounts, after staging ----------------------------------------------
+  - concern: cloud-posture
+    stage: live
+    status: planned
+    plan: Prowler (Cloudflare, GitHub org settings) against the live accounts
+
+  - concern: saas-posture
+    stage: live
+    status: planned
+    plan: GitHub org/repo settings drift (rulesets-as-code drift check)
+
+  # --- scheduled: outside view and over everything -------------------------------------
+  - concern: org-sweep
+    stage: scheduled
+    status: planned
+    plan: weekly osv-scanner + gitleaks + zizmor over every org repo (rescans idle repos)
+
+  - concern: attack-surface
+    stage: scheduled
+    status: planned
+    plan: EASM over public DNS/hosts (subfinder, httpx, nuclei)
+
+  - concern: findings-posture
+    stage: scheduled
+    status: planned
+    plan: ASPM in facto - every lane's findings as graph facts, deduplicated per repo

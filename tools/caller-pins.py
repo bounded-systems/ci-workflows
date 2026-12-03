@@ -222,6 +222,9 @@ def template_pin(root):
 # script outside .github/workflows, and says so rather than guessing.
 # ---------------------------------------------------------------------------
 CONCERNS_FILE = "concerns.yml"
+# The pipeline's stages, in order (PIPELINE.md). Only `pr` is judged by the census:
+# the others are not visible from a repo's workflow files.
+STAGES = ("push", "pr", "merge", "staging", "live", "scheduled")
 # Never audited: this repo defines the lanes, the other two are org config.
 EXEMPT_REPOS = frozenset({"ci-workflows", ".github", ".github-private"})
 
@@ -291,8 +294,8 @@ def parse_concerns(text):
         else:
             cur[key] = val.strip("\"'")
     for e in entries:
-        if not e.get("concern") or e.get("stage") not in ("pr", "post-merge"):
-            raise ValueError(f"{CONCERNS_FILE}: entry needs concern and stage pr|post-merge: {e}")
+        if not e.get("concern") or e.get("stage") not in STAGES:
+            raise ValueError(f"{CONCERNS_FILE}: entry needs concern and stage {'|'.join(STAGES)}: {e}")
         e.setdefault("status", "active")
         e.setdefault("conflicts", [])
         e.setdefault("known-duplicate", [])
