@@ -107,6 +107,13 @@ class Loader(unittest.TestCase):
         tools = {f["props"]["tool"] for f in findings}
         self.assertTrue({"gitleaks", "semgrep", "trivy", "tflint", "zizmor"} <= tools, tools)
 
+    def test_finding_paths_are_relative_to_their_repo(self):
+        for f in self.by_label("Finding"):
+            path = f["props"].get("path") or ""
+            self.assertNotIn("/clones/", path, f["id"])
+            self.assertFalse(path.startswith("/"), f["id"])
+        self.assertIn("finding:gitleaks:generic-api-key:bounded-systems/desk:test/login.test.mjs:41", self.v)
+
     def test_every_advisory_affects_a_package(self):
         advisories = self.by_label("Advisory")
         self.assertTrue(advisories)

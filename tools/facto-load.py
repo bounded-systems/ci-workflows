@@ -98,9 +98,13 @@ def finding(body, run, tool, rule, repo, path, line, **props):
 
 
 def gitleaks_report(body, run, repo, report):
+    name = repo.rsplit("/", 1)[-1]
     for r in report or []:
-        finding(body, run, "gitleaks", r.get("RuleID"), repo, r.get("File"), r.get("StartLine"),
-                commit=r.get("Commit"))
+        path = r.get("File") or ""
+        # `gitleaks dir` reports the runner's absolute path to the clone: keep the path in the repo.
+        path = path.split(f"/clones/{name}/", 1)[-1] if f"/clones/{name}/" in path else path
+        finding(body, run, "gitleaks", r.get("RuleID"), repo, path or None, r.get("StartLine"),
+                commit=r.get("Commit") or None)
 
 
 def per_tool_findings(body, rec, run, d):
