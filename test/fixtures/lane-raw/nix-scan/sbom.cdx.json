@@ -1,0 +1,114 @@
+{
+ "bomFormat": "CycloneDX",
+ "specVersion": "1.4",
+ "version": 1,
+ "serialNumber": "urn:uuid:53873a23-07d4-43ca-bf86-8e9c2f00b506",
+ "metadata": {
+  "timestamp": "2026-12-03T04:47:33.567767+00:00",
+  "properties": [
+   {
+    "name": "sbom_type",
+    "value": "runtime_and_buildtime"
+   },
+   {
+    "name": "nixpkgs:metadata_source_method",
+    "value": "none"
+   },
+   {
+    "name": "nixpkgs:message",
+    "value": "No nixpkgs metadata source is available for store-path targets. Skipping nixpkgs metadata. Use a flakeref target instead."
+   }
+  ],
+  "tools": [
+   {
+    "vendor": "TII",
+    "name": "sbomnix",
+    "version": "1.10.0"
+   }
+  ],
+  "component": {
+   "type": "library",
+   "bom-ref": "/nix/store/rn7g165i9hzzznzrlh53gli2nfzmf97n-hello-2.12.3.drv",
+   "name": "hello",
+   "version": "2.12.3",
+   "purl": "pkg:nix/hello@2.12.3",
+   "cpe": "cpe:2.3:a:hello:hello:2.12.3:*:*:*:*:*:*:*",
+   "properties": [
+    {
+     "name": "nix:output_path",
+     "value": "/nix/store/dcg4mi1h810kl0q5skk995b8nb2idg1g-hello-2.12.3"
+    },
+    {
+     "name": "nix:drv_path",
+     "value": "/nix/store/rn7g165i9hzzznzrlh53gli2nfzmf97n-hello-2.12.3.drv"
+    }
+   ]
+  }
+ },
+ "components": [
+  {
+   "type": "file",
+   "bom-ref": "/nix/store/r4y38sp3418wjshi369yqb4vsaligr35-CVE-2025-15661.patch.drv",
+   "name": "CVE-2025-15661.patch",
+   "version": "",
+   "purl": "pkg:nix/CVE-2025-15661.patch",
+   "properties": [
+    {
+     "name": "nix:output_path",
+     "value": "/nix/store/1aqykxv6k3r55r25gbgfvmmcc5qzwasi-CVE-2025-15661.patch"
+    },
+    {
+     "name": "nix:drv_path",
+     "value": "/nix/store/r4y38sp3418wjshi369yqb4vsaligr35-CVE-2025-15661.patch.drv"
+    },
+    {
+     "name": "nix:fetch_url",
+     "value": "https://salsa.debian.org/debian/libssh2/-/raw/1d4906e6ebe85a9da2931ba33677ead96a61f07f/debian/patches/CVE-2025-15661.patch"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "bom-ref": "/nix/store/zkahlx2yk2sdlfmcf3pjn62vzw91zy3b-CVE-2026-55199.patch.drv",
+   "name": "CVE-2026-55199.patch",
+   "version": "",
+   "purl": "pkg:nix/CVE-2026-55199.patch",
+   "properties": [
+    {
+     "name": "nix:output_path",
+     "value": "/nix/store/1pd10jmsqkyhsn0r4lcax7njjsbxzziv-CVE-2026-55199.patch"
+    },
+    {
+     "name": "nix:drv_path",
+     "value": "/nix/store/zkahlx2yk2sdlfmcf3pjn62vzw91zy3b-CVE-2026-55199.patch.drv"
+    },
+    {
+     "name": "nix:fetch_url",
+     "value": "https://salsa.debian.org/debian/libssh2/-/raw/1d4906e6ebe85a9da2931ba33677ead96a61f07f/debian/patches/CVE-2026-55199.patch"
+    }
+   ]
+  },
+  {
+   "type": "file",
+   "bom-ref": "/nix/store/0i3qixpwn0qsbpmz6p415lk2qq6s639l-CVE-2026-55200.patch.drv",
+   "name": "CVE-2026-55200.patch",
+   "version": "",
+   "purl": "pkg:nix/CVE-2026-55200.patch",
+   "properties": [
+    {
+     "name": "nix:output_path",
+     "value": "/nix/store/6rv2i7dl0bbxl3069p61896xi0948643-CVE-2026-55200.patch"
+    },
+    {
+     "name": "nix:drv_path",
+     "value": "/nix/store/0i3qixpwn0qsbpmz6p415lk2qq6s639l-CVE-2026-55200.patch.drv"
+    },
+    {
+     "name": "nix:fetch_url",
+     "value": "https://salsa.debian.org/debian/libssh2/-/raw/1d4906e6ebe85a9da2931ba33677ead96a61f07f/debian/patches/CVE-2026-55200.patch"
+    }
+   ]
+  }
+ ],
+ "dependencies": []
+}

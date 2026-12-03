@@ -116,6 +116,8 @@ jobs:
           echo "${OSV_SHA256}  /usr/local/bin/osv-scanner" | sha256sum -c -
           chmod +x /usr/local/bin/osv-scanner
           osv-scanner --version
+          # lane-metrics: the pinned version, written for the record (best effort).
+          { mkdir -p "${RUNNER_TEMP}/lane-raw" && echo "${OSV_VERSION#v}" > "${RUNNER_TEMP}/lane-raw/osv.version"; } || true
 
       # Builds the list of SBOMs to scan and fails hard on a configuration that would
       # scan nothing: "no SBOM" must never look like "scanned and clean".
@@ -179,6 +181,7 @@ jobs:
           if-no-files-found: error
 
       - name: Scan SBOM(s) for known vulnerabilities
+        id: scan
         env:
           REPORT_ONLY: ${{ inputs.report-only }}
           GRACE_EXPIRES: ${{ inputs.grace-expires }}
@@ -200,8 +203,15 @@ jobs:
           # osv-scan.yml uses for its converted deno.lock SBOMs; the SBOMs are matched by
           # their .cdx.json / .spdx.json names. Accepted findings: osv-scanner.toml with an
           # [[IgnoredVulns]] entry and an ignoreUntil, per REMEDIATION.md rung 4.
-          osv-scanner scan source "${sbomargs[@]}"
+          #
+          # lane-metrics: the table report and the "Scanned <sbom> file and found N
+          # packages" lines osv-scanner prints are kept for the record, then printed, so
+          # the record comes from this same run (no second scan).
+          raw="${RUNNER_TEMP:-/tmp}/lane-raw"; mkdir -p "${raw}" 2>/dev/null || raw=.; t0="$(date +%s)"
+          osv-scanner scan source "${sbomargs[@]}" > "${raw}/osv.out" 2>&1
           rc=$?
+          cat "${raw}/osv.out"
+          echo "${t0} $(date +%s)" > "${raw}/osv.time"; echo "${rc}" > "${raw}/osv.rc"
           set -e
           # Exit codes are triaged, not propagated: 1 = vulnerabilities found (the only
           # downgradable outcome); anything else non-zero is a tool, network or usage
@@ -250,3 +260,43 @@ jobs:
                  "must never report green."
             exit "$rc"
           fi
+
+      # lane-raw (PIPELINE.md, "Introspection"): the lane uploads the raw output its tools already
+      # wrote (reports and logs, nothing re-run) plus one small stamp per tool, written by the
+      # shell below. tools/lane-metrics.py derives the lane-metrics record from that, offline;
+      # no derivation lives in this workflow. It never decides the lane's result: `if: always()`
+      # so a red lane is stamped too, `continue-on-error`, and a failure is a warning with exit 0.
+      - name: Stamp lane-raw
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          LANE: sbom-scan
+          RAW: ${{ runner.temp }}/lane-raw
+          TOOLS: osv
+          LANE_RESULT: ${{ steps.scan.outcome }}
+        run: |
+          set -uo pipefail
+          q() { if [ -n "$1" ]; then printf '"%s"' "$1"; else printf null; fi; }
+          n() { if [ -n "$1" ]; then printf '%s' "$1"; else printf null; fi; }
+          case "${GITHUB_EVENT_NAME}" in
+            pull_request*|merge_group) s=pr ;; push) s=merge ;; schedule) s=scheduled ;; *) s= ;;
+          esac
+          for t in ${TOOLS}; do
+            a=; b=; read -r a b < "${RAW}/${t}.time" 2>/dev/null || true
+            printf '{"lane":%s,"tool":%s,"tool_version":%s,"rc":%s,"started_at":%s,"ended_at":%s,"repo":%s,"sha":%s,"stage":%s,"trigger":%s,"lane_result":%s}\n' \
+              "$(q "${LANE}")" "$(q "${t}")" "$(q "$(cat "${RAW}/${t}.version" 2>/dev/null)")" \
+              "$(q "$(cat "${RAW}/${t}.rc" 2>/dev/null)")" "$(n "${a}")" "$(n "${b}")" \
+              "$(q "${REPO:-${GITHUB_REPOSITORY}}")" "$(q "${GITHUB_SHA}")" "$(q "${STAGE:-${s}}")" \
+              "$(q "${GITHUB_EVENT_NAME}")" "$(q "${LANE_RESULT:-}")" > "${RAW}/${t}.stamp.json" \
+              || echo "::warning::lane-raw: could not stamp ${t}; the lane result is unaffected."
+          done
+          exit 0
+
+      - name: Upload lane-raw
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lane-raw-sbom-scan
+          path: ${{ runner.temp }}/lane-raw/
+          if-no-files-found: warn

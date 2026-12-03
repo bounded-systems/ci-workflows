@@ -1,0 +1,42 @@
+[
+ {
+  "RuleID": "generic-api-key",
+  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+  "StartLine": 41,
+  "EndLine": 41,
+  "StartColumn": 8,
+  "EndColumn": 40,
+  "Match": "KEYHOLDER = \"REDACTED\"",
+  "Secret": "REDACTED",
+  "File": "/home/runner/work/_temp/org-sweep/clones/desk/test/login.test.mjs",
+  "SymlinkFile": "",
+  "Commit": "",
+  "Entropy": 3.6163485,
+  "Author": "",
+  "Email": "",
+  "Date": "",
+  "Message": "",
+  "Tags": [],
+  "Fingerprint": "/home/runner/work/_temp/org-sweep/clones/desk/test/login.test.mjs:generic-api-key:41"
+ },
+ {
+  "RuleID": "generic-api-key",
+  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+  "StartLine": 509,
+  "EndLine": 509,
+  "StartColumn": 37,
+  "EndColumn": 84,
+  "Match": "e.SESSION_SECRET, \"REDACTED\"",
+  "Secret": "REDACTED",
+  "File": "/home/runner/work/_temp/org-sweep/clones/desk/test/login.test.mjs",
+  "SymlinkFile": "",
+  "Commit": "",
+  "Entropy": 4.182006,
+  "Author": "",
+  "Email": "",
+  "Date": "",
+  "Message": "",
+  "Tags": [],
+  "Fingerprint": "/home/runner/work/_temp/org-sweep/clones/desk/test/login.test.mjs:generic-api-key:509"
+ }
+]

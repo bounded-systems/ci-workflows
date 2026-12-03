@@ -131,8 +131,12 @@ jobs:
             exit 1
           }
           set +e
+          t0="$(date +%s)"
           nix shell "${NIXPKGS_REF}#sbomnix" -c vulnxscan --buildtime --out "${out}/vulns.csv" "${drv}"
           rc=$?
+          # lane-metrics: the record is read from vulns.csv and the SBOM above, both from
+          # this run; these two files carry the exit code and the vulnxscan duration.
+          echo "${t0} $(date +%s)" > "${out}/vulnxscan.time"; echo "${rc}" > "${out}/vulnxscan.rc"
           set -e
           # No-build proof: no output of the scanned derivation may exist in the store.
           # `nix path-info` consults only the local store, so a valid path means something
@@ -159,6 +163,7 @@ jobs:
           if-no-files-found: error
 
       - name: Triage results
+        id: triage
         env:
           VULNX_RC: ${{ steps.scan.outputs.rc }}
           REPORT: ${{ runner.temp }}/nix-scan/vulns.csv
@@ -235,3 +240,43 @@ jobs:
                "report-only adoption grace until ${GRACE_EXPIRES}, so the check is NOT"\
                "failing. Fix them, then drop 'report-only'."
           exit 0
+
+      # lane-raw (PIPELINE.md, "Introspection"): the lane uploads the raw output its tools already
+      # wrote (reports and logs, nothing re-run) plus one small stamp per tool, written by the
+      # shell below. tools/lane-metrics.py derives the lane-metrics record from that, offline;
+      # no derivation lives in this workflow. It never decides the lane's result: `if: always()`
+      # so a red lane is stamped too, `continue-on-error`, and a failure is a warning with exit 0.
+      - name: Stamp lane-raw
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          LANE: nix-scan
+          RAW: ${{ runner.temp }}/nix-scan
+          TOOLS: vulnxscan
+          LANE_RESULT: ${{ steps.triage.outcome }}
+        run: |
+          set -uo pipefail
+          q() { if [ -n "$1" ]; then printf '"%s"' "$1"; else printf null; fi; }
+          n() { if [ -n "$1" ]; then printf '%s' "$1"; else printf null; fi; }
+          case "${GITHUB_EVENT_NAME}" in
+            pull_request*|merge_group) s=pr ;; push) s=merge ;; schedule) s=scheduled ;; *) s= ;;
+          esac
+          for t in ${TOOLS}; do
+            a=; b=; read -r a b < "${RAW}/${t}.time" 2>/dev/null || true
+            printf '{"lane":%s,"tool":%s,"tool_version":%s,"rc":%s,"started_at":%s,"ended_at":%s,"repo":%s,"sha":%s,"stage":%s,"trigger":%s,"lane_result":%s}\n' \
+              "$(q "${LANE}")" "$(q "${t}")" "$(q "$(cat "${RAW}/${t}.version" 2>/dev/null)")" \
+              "$(q "$(cat "${RAW}/${t}.rc" 2>/dev/null)")" "$(n "${a}")" "$(n "${b}")" \
+              "$(q "${REPO:-${GITHUB_REPOSITORY}}")" "$(q "${GITHUB_SHA}")" "$(q "${STAGE:-${s}}")" \
+              "$(q "${GITHUB_EVENT_NAME}")" "$(q "${LANE_RESULT:-}")" > "${RAW}/${t}.stamp.json" \
+              || echo "::warning::lane-raw: could not stamp ${t}; the lane result is unaffected."
+          done
+          exit 0
+
+      - name: Upload lane-raw
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lane-raw-nix-scan
+          path: ${{ runner.temp }}/nix-scan/
+          if-no-files-found: warn
