@@ -263,6 +263,22 @@ Concerns: `liveness`, `production-logs`, `audit-logs`, `runtime-threats`.
 
 Concerns: `org-sweep`, `decision-review`, `code-dataflow`, `attack-surface`, `repo-posture`, `dependency-freshness`, `broken-links`, `pipeline-performance`, `ci-cost`, `flaky-tests`, `findings-posture`.
 
+### Personal repos
+
+User-owned repos cannot have an org ruleset or a merge queue, so the stages adapt:
+
+- **`pr`** is a caller the repo opts into: `.github/workflows/baseline.yml` on
+  `pull_request`, with `concurrency: {group: baseline-<pr number>,
+  cancel-in-progress: true}`, that `uses:` this repo's `baseline.yml` at one SHA.
+  `baseline.yml` calls the lanes by local path, so that one pin pins them all. It is
+  report-only and never a required check. It runs `sbom-scan` (public repos only),
+  `code-scan`, `iac-scan` (when the repo has `*.tf`) and `nix-scan` (when the PR touches
+  `*.nix` or `flake.lock`).
+- **`merge`** is post-merge: with no queue, nothing runs before the merge sha exists,
+  so the merge stage runs on `push` to `main` and reports only. It cannot block.
+- **Existing PR test jobs stay where they are.** The baseline is added beside them, not
+  in place of them.
+
 ## ASPM: the layer over everything
 
 Application security posture management collects every scanner's findings into one

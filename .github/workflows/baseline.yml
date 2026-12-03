@@ -1,0 +1,131 @@
+name: baseline
+
+# The static baseline for repos OUTSIDE the org ruleset (personal, user-owned repos).
+#
+# bounded-systems/.github `required-baseline.yml` is injected on every org PR by an org
+# ruleset. A user-owned repo cannot have an org ruleset or a merge queue, so it opts in
+# instead: a thin caller on `pull_request` that `uses:` THIS file at one SHA. This file
+# composes the same lanes as required-baseline, calling them by LOCAL path, so that one
+# SHA pin on the caller pins every lane at the same commit (PIPELINE.md, "Personal
+# repos").
+#
+#   discover   facts: tracked *.tf? does the PR touch *.nix or flake.lock?
+#   sbom-scan  dependency vulnerabilities; skipped for private repos (a spend decision,
+#              the same as required-baseline)
+#   code-scan  gitleaks, Semgrep, zizmor, actionlint
+#   iac-scan   only when the repo has tracked *.tf files
+#   nix-scan   only when the PR touches *.nix or flake.lock
+#
+# REPORT-ONLY, always: findings are warnings, never a block (a personal repo has no
+# required checks to block on). Tool and network failures still fail hard, as in every
+# lane. A repo's own PR test jobs stay where they are; this runs beside them.
+#
+# Caller shape (concurrency belongs to the caller):
+#   on: pull_request
+#   concurrency: {group: "baseline-${{ github.event.pull_request.number }}", cancel-in-progress: true}
+#   jobs:
+#     baseline:
+#       permissions: {contents: read}
+#       uses: bounded-systems/ci-workflows/.github/workflows/baseline.yml@<40-hex sha>
+
+on:
+  workflow_call:
+    inputs:
+      flake-output:
+        description: >-
+          Flake output nix-scan evaluates when the PR touches *.nix or flake.lock, e.g.
+          `.#packages.x86_64-linux.default`. It is evaluated, never built. A repo whose
+          flake lacks this output must set its own, or nix-scan fails hard (a tool
+          failure, not a finding).
+        type: string
+        default: ".#packages.x86_64-linux.default"
+      grace-expires:
+        description: >-
+          Optional YYYY-MM-DD after which the lanes stop treating findings as warnings.
+          Empty (the default) keeps the baseline report-only with no expiry; the lanes
+          say so on every run.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      has-tf: ${{ steps.facts.outputs.has-tf }}
+      touches-nix: ${{ steps.facts.outputs.touches-nix }}
+    steps:
+      - uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        with:
+          egress-policy: audit
+      # Depth 2: on a pull_request the checkout is the merge commit, whose first parent is
+      # the base, so `HEAD^1..HEAD` is exactly what the PR changes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: facts
+        run: |
+          set -euo pipefail
+          if [ -n "$(git ls-files -- '*.tf' | head -n 1)" ]; then
+            echo "has-tf=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has-tf=false" >> "$GITHUB_OUTPUT"
+          fi
+          # No parent to diff against: say yes, so the floor fails toward scanning.
+          if git rev-parse --verify --quiet 'HEAD^1' >/dev/null; then
+            changed="$(git diff --name-only 'HEAD^1' HEAD)"
+          else
+            changed="flake.lock"
+          fi
+          if printf '%s\n' "$changed" | grep -Eq '(\.nix$|(^|/)flake\.lock$)'; then
+            echo "touches-nix=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "touches-nix=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  sbom-scan:
+    needs: discover
+    # Private repos: spend decision, as in required-baseline. Job-scoped on purpose.
+    if: github.event.repository.private != true
+    permissions:
+      contents: read
+    uses: ./.github/workflows/sbom-scan.yml
+    with:
+      report-only: true
+      grace-expires: ${{ inputs.grace-expires }}
+
+  code-scan:
+    needs: discover
+    permissions:
+      contents: read
+    uses: ./.github/workflows/code-scan.yml
+    with:
+      report-only: true
+      grace-expires: ${{ inputs.grace-expires }}
+
+  iac-scan:
+    needs: discover
+    if: needs.discover.outputs.has-tf == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/iac-scan.yml
+    with:
+      report-only: true
+      grace-expires: ${{ inputs.grace-expires }}
+
+  nix-scan:
+    needs: discover
+    if: needs.discover.outputs.touches-nix == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/nix-scan.yml
+    with:
+      flake-output: ${{ inputs.flake-output }}
+      report-only: true
+      grace-expires: ${{ inputs.grace-expires }}

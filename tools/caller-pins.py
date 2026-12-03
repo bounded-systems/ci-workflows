@@ -235,21 +235,22 @@ EXEMPT_REPOS = frozenset({"ci-workflows", ".github", ".github-private"})
 # Tool id -> regex over comment-stripped workflow text. None = not detectable
 # from workflow files (reported as such, never silently counted as absent).
 # The three code-scan tools also match a call to the code-scan.yml lane, which
-# runs all of them.
+# runs all of them. A call to baseline.yml (the composition for repos outside the org
+# ruleset, PIPELINE.md "Personal repos") counts for every lane it calls.
 TOOL_PATTERNS = {
-    "sbom-scan.yml": r"workflows/sbom-scan\.yml",
+    "sbom-scan.yml": r"workflows/(?:sbom-scan|baseline)\.yml",
     "osv-scan.yml": r"workflows/osv-scan\.yml",
     "osv-scanner-inline": r"osv-scanner",
     "dependency-review-action": r"actions/dependency-review-action",
     "dependabot-alerts": None,
-    "nix-scan.yml": r"workflows/nix-scan\.yml",
-    "iac-scan.yml": r"workflows/iac-scan\.yml",
-    "gitleaks": r"workflows/code-scan\.yml|\bgitleaks\b",
+    "nix-scan.yml": r"workflows/(?:nix-scan|baseline)\.yml",
+    "iac-scan.yml": r"workflows/(?:iac-scan|baseline)\.yml",
+    "gitleaks": r"workflows/(?:code-scan|baseline)\.yml|\bgitleaks\b",
     "trufflehog": r"trufflehog",
-    "semgrep": r"workflows/code-scan\.yml|\bsemgrep\b",
+    "semgrep": r"workflows/(?:code-scan|baseline)\.yml|\bsemgrep\b",
     "codeql": r"github/codeql-action",
-    "zizmor": r"workflows/code-scan\.yml|\bzizmor\b",
-    "actionlint": r"workflows/code-scan\.yml|\bactionlint\b",
+    "zizmor": r"workflows/(?:code-scan|baseline)\.yml|\bzizmor\b",
+    "actionlint": r"workflows/(?:code-scan|baseline)\.yml|\bactionlint\b",
 }
 
 # HEURISTIC: obvious build invocations. A step gated by `if: push` still matches.

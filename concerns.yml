@@ -21,6 +21,10 @@
 # status:  active (default) | planned (declared, not yet judged).
 # known-duplicate: conflicting tools reported as duplicates but NOT yet retired
 #          (shown as "pending decision", not an error).
+# baseline.yml (workflow_call) is not a concern or a tool: it composes sbom-scan,
+# code-scan, iac-scan and nix-scan for repos outside the org ruleset, so a caller of it
+# counts as using each (TOOL_PATTERNS in tools/caller-pins.py). See PIPELINE.md,
+# "Personal repos".
 concerns:
   # --- intake: a dependency is admitted to the mirror before any build may use it -----
   - concern: dependency-admission

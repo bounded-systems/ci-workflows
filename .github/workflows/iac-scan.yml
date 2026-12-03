@@ -90,6 +90,7 @@ jobs:
   iac:
     name: iac-scan
     runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 15
     steps:
       # Same pin as osv-scan.yml. Full history is not needed: discovery uses the index.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
