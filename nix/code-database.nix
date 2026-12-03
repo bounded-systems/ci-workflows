@@ -64,6 +64,16 @@ let
   cargoLock = builtins.fromTOML (builtins.readFile (toolsDir + "/codeast/Cargo.lock"));
   crateVersion = n: (lib.findFirst (p: p.name == n) (throw "codeast Cargo.lock has no ${n}") cargoLock.package).version;
 
+  # tree-sitter 0.25 does not match .nix files to the tree-sitter-nix grammar by its own
+  # tree-sitter.json ("No language found"; the file is not accepted by the loader), so the
+  # grammar source is used with a minimal tree-sitter.json in its place.
+  nixGrammarSrc = pkgs.runCommand "tree-sitter-nix-grammar-src" { } ''
+    cp -r --no-preserve=mode ${tsg.tree-sitter-nix.src} "$out"
+    cat > "$out/tree-sitter.json" <<'JSON'
+    {"grammars":[{"name":"nix","scope":"source.nix","file-types":["nix"]}],"metadata":{"version":"0.3.0"}}
+    JSON
+  '';
+
   scip-typescript = pkgs.callPackage ./pkgs/scip-typescript { };
   scip-python = pkgs.callPackage ./pkgs/scip-python { };
   # scip-python asks the interpreter's pip about installed packages
@@ -171,11 +181,8 @@ let
         cmd = "${codeast}/bin/codeast nix";
       };
       grammars = [
-        { dir = "tree-sitter-nix"; src = tsg.tree-sitter-nix.src; libs.nix = tsg.tree-sitter-nix; }
+        { dir = "tree-sitter-nix"; src = nixGrammarSrc; libs.nix = tsg.tree-sitter-nix; }
       ];
-      # tree-sitter 0.25 does not match .nix files to this grammar by its tree-sitter.json
-      # ("No language found"), so name the compiled grammar directly.
-      cstArgs = "--lib-path ${tsg.tree-sitter-nix}/parser --lang-name nix";
     };
   };
 
@@ -319,7 +326,7 @@ let
         t0=$(date +%s.%N)
         while IFS= read -r rel; do
           mkdir -p "$out/cst/$(dirname "$rel")"
-          if tree-sitter parse --config-path "$TMPDIR/ts/config.json" ${lang.cstArgs or ""} "$SRC/$rel" > "$out/cst/$rel.sexp" 2> "$TMPDIR/work/err"; then ok=true; else ok=false; echo "tree-sitter failed on $rel:" >&2; cat "$TMPDIR/work/err" >&2; fi
+          if tree-sitter parse --config-path "$TMPDIR/ts/config.json" "$SRC/$rel" > "$out/cst/$rel.sexp" 2> "$TMPDIR/work/err"; then ok=true; else ok=false; echo "tree-sitter failed on $rel:" >&2; cat "$TMPDIR/work/err" >&2; fi
           jq -nc --arg f "$rel" --argjson ok $ok '{file:$f, parser:"tree-sitter", ok:$ok}' >> "$TMPDIR/work/cst-index.jsonl"
         done < "$TMPDIR/work/files.txt"
         t1=$(date +%s.%N)

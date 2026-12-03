@@ -20,8 +20,10 @@ buildNpmPackage rec {
 
   # postPatch also runs in the dependency-cache derivation, which has no jq on PATH.
   # `scripts` goes too: the tarball's `prepare` runs yarn, and npm install runs it.
+  # `bin` is a bare string in the tarball, which npm links as bin/@sourcegraph/scip-typescript
+  # for a scoped package: name it.
   postPatch = ''
-    ${jq}/bin/jq 'del(.devDependencies, .scripts)' package.json > package.json.new && mv package.json.new package.json
+    ${jq}/bin/jq 'del(.devDependencies, .scripts) | .bin = {"scip-typescript": "dist/src/main.js"}' package.json > package.json.new && mv package.json.new package.json
     cp ${./package-lock.json} package-lock.json
   '';
   npmDepsHash = "sha256-IlLE3YUCyhHSV2Rz2frdp5tSPg+A3vsKcRWaMnIHlfw=";
