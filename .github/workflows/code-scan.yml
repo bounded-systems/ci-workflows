@@ -193,6 +193,13 @@ jobs:
           set +e
           zizmor --offline --persona regular --no-progress --color never .
           rc=$?
+          # 3 means "no inputs". That is N/A only when the repo really has nothing zizmor
+          # reads (workflows, action.yml, dependabot config), checked independently here;
+          # otherwise 3 stays a tool failure. Repos with no workflows got a red code-scan
+          # on every PR from the org baseline before this.
+          if [ "${rc}" = "3" ] && [ -z "$(find . -path ./.git -prune -o \( -path './.github/workflows/*.yml' -o -path './.github/workflows/*.yaml' -o -name action.yml -o -name action.yaml -o -path './.github/dependabot.yml' -o -path './.github/dependabot.yaml' \) -type f -print -quit)" ]; then
+            rc=na
+          fi
           echo "rc=${rc}" >> "$GITHUB_OUTPUT"
           echo "zizmor exited ${rc}"
           exit 0
@@ -232,6 +239,11 @@ jobs:
           set +e
           actionlint -no-color -shellcheck= -pyflakes=
           rc=$?
+          # 3 is N/A only when there is no workflow file at all (checked independently);
+          # any other 3 is a fatal error and stays a tool failure.
+          if [ "${rc}" = "3" ] && [ -z "$(find .github/workflows -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) -print -quit 2>/dev/null)" ]; then
+            rc=na
+          fi
           echo "rc=${rc}" >> "$GITHUB_OUTPUT"
           echo "actionlint exited ${rc}"
           exit 0
@@ -270,6 +282,9 @@ jobs:
               exit 1
               ;;
           esac
+          # "na": the repo has no input for that tool (decided in its capture step).
+          [ "${ZIZMOR_RC}" = "na" ] && echo "zizmor: not applicable, no workflows or actions in this repo." && ZIZMOR_RC=0
+          [ "${ACTIONLINT_RC}" = "na" ] && echo "actionlint: not applicable, no workflow files in this repo." && ACTIONLINT_RC=0
           case "${ZIZMOR_RC}" in
             0|11|12|13|14) ;;
             *)

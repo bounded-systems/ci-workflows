@@ -27,7 +27,7 @@ def extract_step(workflow, name):
     return "\n".join(body) + "\n"
 
 
-def run_script(script, env, path_prefix=None):
+def run_script(script, env, path_prefix=None, cwd=None):
     with tempfile.TemporaryDirectory() as td:
         step = pathlib.Path(td) / "step.sh"
         step.write_text(script)
@@ -35,7 +35,7 @@ def run_script(script, env, path_prefix=None):
         if path_prefix:
             path = f"{path_prefix}:{path}"
         return subprocess.run(["bash", "-e", str(step)], capture_output=True, text=True,
-                              env={"PATH": path, **env})
+                              env={"PATH": path, **env}, cwd=cwd)
 
 
 class GraceMixin:
@@ -111,6 +111,12 @@ class CodeScanPosture(GraceMixin, unittest.TestCase):
             p = self.run_step("0", "0", "true", "2999-01-01", "0", al)
             self.assertEqual(p.returncode, 1, f"actionlint={al!r}")
 
+    def test_not_applicable_passes_but_never_hides_a_finding(self):
+        # "na" (no inputs, decided by the capture step) is not a failure in any mode.
+        self.assertEqual(self.run_step("0", "0", zizmor="na", actionlint="na").returncode, 0)
+        self.assertIn("not applicable", self.run_step("0", "0", zizmor="na", actionlint="na").stdout)
+        self.assertEqual(self.run_step("2", "0", zizmor="na", actionlint="na").returncode, 1)
+
     def test_finding_in_one_tool_is_not_hidden_by_the_other_being_clean(self):
         self.assertEqual(self.run_step("2", "0").returncode, 1)
         self.assertEqual(self.run_step("0", "1").returncode, 1)
@@ -124,15 +130,18 @@ class ActionlintStep(unittest.TestCase):
     CAPTURE = extract_step("code-scan.yml", "Lint GitHub Actions workflows")
     INSTALL = extract_step("code-scan.yml", "Install actionlint")
 
-    def capture(self, exit_code):
-        with tempfile.TemporaryDirectory() as td:
+    def capture(self, exit_code, files=(".github/workflows/ci.yml",)):
+        with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as repo:
             td = pathlib.Path(td)
+            for f in files:
+                (pathlib.Path(repo) / f).parent.mkdir(parents=True, exist_ok=True)
+                (pathlib.Path(repo) / f).write_text("on: push\n")
             args = td / "args"
             stub = td / "actionlint"
             stub.write_text(f'#!/bin/sh\necho "$@" > {args}\nexit {exit_code}\n')
             stub.chmod(0o755)
             out = td / "out"
-            p = run_script(self.CAPTURE, {"GITHUB_OUTPUT": str(out)}, str(td))
+            p = run_script(self.CAPTURE, {"GITHUB_OUTPUT": str(out)}, str(td), cwd=repo)
             return p, out.read_text(), args.read_text()
 
     def test_capture_records_the_code_and_never_fails_the_step(self):
@@ -141,6 +150,11 @@ class ActionlintStep(unittest.TestCase):
             p, out, _ = self.capture(rc)
             self.assertEqual(p.returncode, 0, f"rc={rc}")
             self.assertEqual(out.strip(), f"rc={rc}")
+
+    def test_no_workflow_files_is_not_applicable_but_a_fatal_with_workflows_is_not(self):
+        self.assertEqual(self.capture(3, files=())[1].strip(), "rc=na")
+        self.assertEqual(self.capture(3, files=("README.md",))[1].strip(), "rc=na")
+        self.assertEqual(self.capture(3)[1].strip(), "rc=3")
 
     def test_capture_disables_runner_dependent_linters(self):
         _, _, args = self.capture(0)
@@ -153,6 +167,35 @@ class ActionlintStep(unittest.TestCase):
         self.assertRegex(text, r"ACTIONLINT_SHA256: [0-9a-f]{64}\b")
         self.assertIn("sha256sum -c -", self.INSTALL)
         self.assertLess(self.INSTALL.index("sha256sum -c -"), self.INSTALL.index("tar -xzf"))
+
+
+class ZizmorStep(unittest.TestCase):
+    """zizmor's capture: exit 3 (no inputs) is N/A only when the repo has nothing it reads."""
+    CAPTURE = extract_step("code-scan.yml", "Audit GitHub Actions workflows (zizmor)")
+
+    def capture(self, exit_code, files):
+        with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as repo:
+            for f in files:
+                (pathlib.Path(repo) / f).parent.mkdir(parents=True, exist_ok=True)
+                (pathlib.Path(repo) / f).write_text("x: 1\n")
+            stub = pathlib.Path(td) / "zizmor"
+            stub.write_text(f"#!/bin/sh\nexit {exit_code}\n")
+            stub.chmod(0o755)
+            out = pathlib.Path(td) / "out"
+            p = run_script(self.CAPTURE, {"GITHUB_OUTPUT": str(out)}, td, cwd=repo)
+            self.assertEqual(p.returncode, 0)
+            return out.read_text().strip()
+
+    def test_no_inputs_is_not_applicable(self):
+        self.assertEqual(self.capture(3, ()), "rc=na")
+        self.assertEqual(self.capture(3, ("src/main.rs",)), "rc=na")
+
+    def test_exit_3_with_inputs_stays_a_failure(self):
+        for f in (".github/workflows/ci.yml", "sub/action.yml", ".github/dependabot.yml"):
+            self.assertEqual(self.capture(3, (f,)), "rc=3", f)
+
+    def test_other_codes_pass_through(self):
+        self.assertEqual(self.capture(12, ()), "rc=12")
 
 
 if __name__ == "__main__":
