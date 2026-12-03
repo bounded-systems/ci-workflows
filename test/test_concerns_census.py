@@ -6,6 +6,7 @@
 # rather than an error, and comments never count as use.
 import importlib.util
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -56,6 +57,42 @@ class TestConcernsFile(unittest.TestCase):
     def test_bad_stage_is_refused(self):
         with self.assertRaises(ValueError):
             cp.parse_concerns("concerns:\n  - concern: x\n    stage: later\n")
+        # The pre-2026-12-02 catch-all is gone: a post-merge concern now names its stage.
+        with self.assertRaises(ValueError):
+            cp.parse_concerns("concerns:\n  - concern: x\n    stage: post-merge\n")
+
+    def test_every_stage_has_a_concern(self):
+        self.assertEqual({c["stage"] for c in CONCERNS}, set(cp.STAGES))
+
+    def test_unjudged_concerns_say_what_is_planned(self):
+        for c in CONCERNS:
+            if c["status"] == "planned" and not c.get("owner"):
+                self.assertTrue(c.get("plan"), c["concern"])
+
+
+class TestPipelineSpec(unittest.TestCase):
+    """PIPELINE.md is the prose and concerns.yml the data: they must name the same
+    concerns and stages, so neither can drift into describing a different pipeline."""
+
+    SPEC = (pathlib.Path(__file__).resolve().parent.parent / "PIPELINE.md").read_text()
+
+    def test_every_concern_is_in_the_spec(self):
+        for c in CONCERNS:
+            self.assertIn(f"`{c['concern']}`", self.SPEC, c["concern"])
+
+    def test_every_stage_is_a_section_in_order(self):
+        heads = re.findall(r"^### \d+\. (\S+):", self.SPEC, re.M)
+        self.assertEqual(tuple(heads), cp.STAGES)
+
+    def test_spec_names_no_undeclared_concern(self):
+        declared = {c["concern"] for c in CONCERNS}
+        listed = set()
+        for line in re.findall(r"^Concerns: (.*)$", self.SPEC, re.M):
+            listed |= set(re.findall(r"`([a-z-]+)`", line))
+        for row in re.findall(r"^\| `[^|]+` \|[^|]+\| (.*) \|$", self.SPEC, re.M):
+            listed |= set(re.findall(r"`([a-z-]+)`", row))
+        self.assertEqual(listed - declared, set())
+        self.assertEqual(declared - listed, set(), "concerns missing from a Concerns:/lane row")
 
 
 class TestClassify(unittest.TestCase):
