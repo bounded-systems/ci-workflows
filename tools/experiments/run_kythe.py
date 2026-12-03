@@ -88,7 +88,9 @@ def run_go(kythe, subject, out):
     # the go_extractor binary, which reads the KYTHE_* environment. Its help goes in the log.
     ex = str(kythe / "extractors/go_extractor")
     sh([ex, "-help"], out / "go-extract-help.log", cwd=subject, env=env)
-    rc, s1 = sh([ex, "-output", str(work / "go.kzip"), "-corpus", env["KYTHE_CORPUS"], "./..."],
+    goroot = subprocess.run(["go", "env", "GOROOT"], capture_output=True, text=True).stdout.strip()
+    rc, s1 = sh([ex, "-output", str(work / "go.kzip"), "-corpus", env["KYTHE_CORPUS"], "-goroot", goroot,
+                 "-bydir", "-continue", "./..."],
                 out / "go-extract.log", cwd=subject, env=env)
     kzips = sorted(work.glob("*.kzip"))
     res["extract_seconds"], res["extract_exit_code"], res["kzips"] = s1, rc, [k.name for k in kzips]

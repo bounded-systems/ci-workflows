@@ -70,7 +70,7 @@ def main(out):
         else:
             rc, _, size = sh(["docker", "image", "inspect", "--format", "{{.Size}}", IMAGE], 60)
             run["image_bytes"] = int(size.strip()) if rc == 0 and size.strip().isdigit() else None
-            probe = ("for d in /glean-demo /glean-demo/bin /usr/local/bin; do echo \"== $d\"; ls $d 2>&1; done; "
+            probe = ("for d in /glean-demo /glean-demo/bin /glean-demo/schema /usr/local/bin; do echo \"== $d\"; ls $d 2>&1; done; "
                      "command -v glean glean-server flow 2>&1; "
                      "find / -xdev \\( -iname '*scip*' -o -iname '*lsif*' \\) -not -path '/proc/*' 2>/dev/null | head -10")
             rc, secs, log = sh(["docker", "run", "--rm", "--entrypoint", "bash", IMAGE, "-c", probe], 300)
@@ -78,8 +78,9 @@ def main(out):
             run["scip_indexer_in_image"] = [n for n in SCIP_NAMES if n in log]
             # The smallest real use of the CLI: an empty database on the schema the binary was
             # compiled against, finished, then listed and its statistics read.
-            use = ("mkdir -p /tmp/gdb && glean --db-root /tmp/gdb create --repo probe/1 --finish </dev/null 2>&1 "
-                   "&& glean --db-root /tmp/gdb list 2>&1 && glean --db-root /tmp/gdb stats --db probe/1 2>&1")
+            sch = "--schema dir:/glean-demo/schema/source"
+            use = (f"mkdir -p /tmp/gdb && glean --db-root /tmp/gdb {sch} create --repo probe/1 --finish </dev/null 2>&1 "
+                   f"&& glean --db-root /tmp/gdb {sch} list 2>&1 && glean --db-root /tmp/gdb {sch} stats --db probe/1 2>&1")
             rc, secs, log = sh(["docker", "run", "--rm", "--entrypoint", "bash", IMAGE, "-c", use], 300)
             run["cli_use_exit_code"], run["cli_use_seconds"], run["cli_use"] = rc, secs, lines(log, 20)
             ran = rc == 0
