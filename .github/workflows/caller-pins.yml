@@ -94,10 +94,12 @@ jobs:
       - name: Caller pin census
         id: census
         env:
-          # Deliberately NOT github.token: an installation token scoped to this
-          # repo lists only this repo, so authenticating with it would silently
-          # shrink the census to one row. Unauthenticated reads see every public
-          # repo, which is the honest maximum until the broker entry exists.
+          # github.token, for the ORG LISTING only. Unauthenticated, that one call
+          # shares a 60/hour budget per runner IP and 403'd on workflow_dispatch run
+          # 47023890550. github.token lists the org's public repos (what this census
+          # reads anyway); private repos stay unexamined until the broker entry
+          # exists. The tool fails with a clear message if the token is absent.
+          GH_TOKEN: ${{ github.token }}
           FAIL_ON_LAG: ${{ inputs.fail-on-lag || 'false' }}
         run: |
           set -euo pipefail
@@ -122,10 +124,20 @@ jobs:
           EXTRA_REPOS: ${{ inputs.extra-repos || '' }}
         run: |
           set -euo pipefail
-          args=(--concerns)
+          args=(--concerns --json concerns.jsonl)
           [ "${FAIL_ON_MISSING}" = "true" ] && args+=(--fail-on-missing)
           [ -n "${EXTRA_REPOS}" ] && args+=(--extra-repos "${EXTRA_REPOS}")
           python3 tools/caller-pins.py "${args[@]}" | tee concerns.txt
+
+      # One JSON object per (repo, concern): the census saved, not just printed.
+      # Scheduled runs only; a manual dispatch is for reading the log.
+      - name: Upload concerns census
+        if: always() && github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: concerns-census
+          path: concerns.jsonl
+          if-no-files-found: warn
 
       - name: Summarise
         if: always()

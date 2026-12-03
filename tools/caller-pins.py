@@ -51,6 +51,8 @@
 # No third-party imports: runner Pythons do not guarantee `requests`, the same
 # constraint that already shapes deno-lock-cdx.py and check_template_pins.py.
 import argparse
+import datetime
+import fnmatch
 import json
 import os
 import re
@@ -335,28 +337,192 @@ def builds_in_pr(workflows):
     return hits
 
 
-def classify_concerns(workflows, concerns):
-    """Findings for one repo: [{kind: MISSING|DUPLICATE|BUILD-IN-PR, ...}].
+# --- Applicability: a concern only applies where the repo has its inputs --------
+# Decided from the repo's file paths (one git-tree call per repo, no clone). A
+# concern not listed here applies everywhere (secrets and code patterns need only
+# source). `paths=None` means "could not list the tree": every concern applies,
+# because "cannot tell" must never be reported as "not applicable".
+MANIFESTS = frozenset({
+    "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml",
+    "bun.lock", "bun.lockb", "deno.lock", "Cargo.toml", "Cargo.lock", "go.mod", "go.sum",
+    "pyproject.toml", "Pipfile", "Pipfile.lock", "poetry.lock", "uv.lock", "setup.py",
+    "Gemfile", "Gemfile.lock", "composer.json", "composer.lock", "pom.xml", "build.gradle",
+    "build.gradle.kts", "gradle.lockfile", "mix.exs", "mix.lock", "pubspec.yaml", "pubspec.lock",
+    "packages.lock.json", "Package.resolved", "Package.swift", "conan.lock", "pdm.lock",
+})
 
-    Only `pr`-stage, non-planned, owned concerns are judged. MISSING: the owner is
-    not used (a conflicting tool alone does not satisfy it; it is named in
-    `covered_by`). DUPLICATE: two or more tools cover the concern."""
+
+def _base(path):
+    return path.rsplit("/", 1)[-1]
+
+
+def has_workflows(paths):
+    return any(p.startswith(".github/workflows/") and p.endswith((".yml", ".yaml")) for p in paths)
+
+
+def has_tf(paths):
+    return any(p.endswith(".tf") for p in paths)
+
+
+def has_manifest(paths):
+    return any(_base(p) in MANIFESTS or re.fullmatch(r"requirements.*\.txt", _base(p)) for p in paths)
+
+
+APPLIES = {
+    "iac-misconfiguration": has_tf,
+    "nix-inputs": lambda ps: any(_base(p) == "flake.nix" for p in ps),
+    "dependency-vulnerabilities": has_manifest,
+    "workflow-security": has_workflows,
+    "workflow-syntax": has_workflows,
+}
+
+
+def applicable(concern, paths):
+    return paths is None or APPLIES.get(concern, lambda _ps: True)(paths)
+
+
+# --- The org ruleset's injected workflows ---------------------------------------
+# An org ruleset `workflows` rule runs a workflow on every targeted repo's PRs, so
+# a repo's own files do not show it. Reading the ruleset and the workflow it names
+# gives the tools it supplies, and the conditions it puts on each job.
+def parse_baseline_jobs(text):
+    """{tool: {public_only, needs_tf}} for the tools a required workflow's jobs
+    call. Only the two conditions the baseline uses are evaluated: a private-repo
+    skip (`github.event.repository.private != true`) and `has-tf`. A tool called
+    from several jobs gets the weakest conditions. Any other `if:` is read as
+    unconditional, which can overstate coverage."""
+    body = strip_comments(text)
+    m = re.search(r"^jobs:\s*$", body, re.M)
+    if not m:
+        return {}
+    chunks = re.split(r"^  ([A-Za-z0-9_-]+):\s*$", body[m.end():], flags=re.M)
+    out = {}
+    for job in chunks[2::2]:
+        cond = re.search(r"^    if:\s*(.+)$", job, re.M)
+        cond = cond.group(1) if cond else ""
+        info = {"public_only": bool(re.search(r"private\s*(?:!=\s*true|==\s*false)", cond)),
+                "needs_tf": "has-tf" in cond}
+        for tool, pat in TOOL_PATTERNS.items():
+            if pat and re.search(pat, job):
+                prev = out.get(tool)
+                out[tool] = info if prev is None else {
+                    "public_only": prev["public_only"] and info["public_only"],
+                    "needs_tf": prev["needs_tf"] and info["needs_tf"]}
+    return out
+
+
+def ruleset_model(detail, read_workflow):
+    """One org ruleset as {name, include, exclude, tools, unsupported}, or None if
+    it injects no workflows into default-branch PRs (or is not enforced).
+    `read_workflow(w)` returns the text of a `workflows` rule entry."""
+    if detail.get("enforcement") != "active" or detail.get("target") != "branch":
+        return None
+    cond = detail.get("conditions") or {}
+    if not {"~DEFAULT_BRANCH", "~ALL"} & set((cond.get("ref_name") or {}).get("include", [])):
+        return None
+    entries = [w for r in detail.get("rules", []) if r.get("type") == "workflows"
+               for w in r["parameters"]["workflows"]]
+    if not entries:
+        return None
+    tools = {}
+    for w in entries:
+        tools.update(parse_baseline_jobs(read_workflow(w)))
+    names = cond.get("repository_name") or {}
+    return {"name": detail["name"], "include": names.get("include", ["~ALL"]),
+            "exclude": names.get("exclude", []), "tools": tools,
+            "unsupported": sorted(set(cond) - {"ref_name", "repository_name"})}
+
+
+def ruleset_covered(rulesets, org, owner, name, private, paths):
+    """{tool: ruleset-name} this repo's PRs get from the org rulesets. Only org
+    repos are targeted. A ruleset with conditions beyond ref/repo name that this
+    cannot evaluate is not counted (the census under-claims rather than over)."""
+    out = {}
+    if owner != org:
+        return out
+    for rs in rulesets:
+        if rs["unsupported"]:
+            continue
+        if not any(p == "~ALL" or fnmatch.fnmatchcase(name, p) for p in rs["include"]):
+            continue
+        if any(fnmatch.fnmatchcase(name, p) for p in rs["exclude"]):
+            continue
+        for tool, c in rs["tools"].items():
+            if c["public_only"] and private:
+                continue
+            if c["needs_tf"] and paths is not None and not has_tf(paths):
+                continue
+            out.setdefault(tool, rs["name"])
+    return out
+
+
+def evaluate_concerns(workflows, concerns, paths=None, covered=None):
+    """One row per judged concern for one repo:
+    {concern, stage, owner, state: present|missing|duplicate|n/a, via: repo|org-ruleset|None,
+     tools, duplicate, known, [covered_by], [ruleset]}.
+
+    Only `pr`-stage, non-planned, owned concerns are judged. `covered` is
+    {tool: ruleset-name} from the org ruleset; a tool the repo's own files also use
+    is reported as repo-owned. missing: the owner is not used (a conflicting tool
+    alone does not satisfy it; it is named in `covered_by`). duplicate: two or more
+    tools cover the concern (`duplicate` is also set when the owner is missing)."""
     used = detect_tools(workflows)
-    out = []
+    covered = covered or {}
+    rows = []
     for c in concerns:
         if c["stage"] != "pr" or c["status"] == "planned" or not c.get("owner"):
             continue
-        tools = [c["owner"]] + c["conflicts"]
-        present = [t for t in tools if t in used]
-        if c["owner"] not in used:
-            out.append({"kind": "MISSING", "concern": c["concern"], "owner": c["owner"],
-                        "covered_by": present})
-        if len(present) >= 2:
-            extra = [t for t in present if t != c["owner"]]
-            out.append({"kind": "DUPLICATE", "concern": c["concern"], "tools": present,
-                        "known": all(t in c["known-duplicate"] for t in extra) and c["owner"] in present})
+        row = {"concern": c["concern"], "stage": c["stage"], "owner": c["owner"],
+               "via": None, "tools": [], "duplicate": False, "known": False}
+        if not applicable(c["concern"], paths):
+            rows.append(dict(row, state="n/a"))
+            continue
+        via = {t: "repo" if t in used else "org-ruleset"
+               for t in [c["owner"]] + c["conflicts"] if t in used or t in covered}
+        present = list(via)
+        extra = [t for t in present if t != c["owner"]]
+        row.update(tools=present, duplicate=len(present) >= 2,
+                   known=all(t in c["known-duplicate"] for t in extra) and c["owner"] in present)
+        if c["owner"] not in via:
+            row.update(state="missing", covered_by=present)
+        else:
+            row.update(state="duplicate" if len(present) >= 2 else "present", via=via[c["owner"]])
+            if row["via"] == "org-ruleset":
+                row["ruleset"] = covered[c["owner"]]
+        rows.append(row)
+    return rows
+
+
+def findings_from_rows(rows, workflows):
+    """[{kind: MISSING|DUPLICATE|BUILD-IN-PR, ...}] derived from `evaluate_concerns` rows."""
+    out = []
+    for r in rows:
+        if r["state"] == "missing":
+            out.append({"kind": "MISSING", "concern": r["concern"], "owner": r["owner"],
+                        "covered_by": r["covered_by"]})
+        if r["duplicate"]:
+            out.append({"kind": "DUPLICATE", "concern": r["concern"], "tools": r["tools"],
+                        "known": r["known"]})
     for path, cmd in builds_in_pr(workflows):
         out.append({"kind": "BUILD-IN-PR", "path": path, "command": cmd, "heuristic": True})
+    return out
+
+
+def classify_concerns(workflows, concerns, paths=None, covered=None):
+    """Findings for one repo; see `evaluate_concerns` for the rules."""
+    return findings_from_rows(evaluate_concerns(workflows, concerns, paths, covered), workflows)
+
+
+def jsonl_rows(repo, rows, findings, checked_at):
+    """One JSON-able dict per (repo, concern), plus one per BUILD-IN-PR finding."""
+    out = [{"repo": repo, "concern": r["concern"], "stage": r["stage"], "state": r["state"],
+            "via": r["via"], "tools": r["tools"], "checked_at": checked_at,
+            **({"ruleset": r["ruleset"]} if "ruleset" in r else {}),
+            **({"duplicate": True} if r["duplicate"] and r["state"] == "missing" else {})}
+           for r in rows]
+    out += [{"repo": repo, "concern": "build-in-pr", "stage": "pr", "state": "build-in-pr",
+             "via": "repo", "tools": [f["command"]], "path": f["path"], "heuristic": True,
+             "checked_at": checked_at} for f in findings if f["kind"] == "BUILD-IN-PR"]
     return out
 
 
@@ -364,32 +530,82 @@ def _repo_ref(entry, default_org):
     return tuple(entry.split("/", 1)) if "/" in entry else (default_org, entry)
 
 
-def fetch_workflows(owner, repo, token):
-    """{path: text} for .github/workflows/*.y(a)ml, or None if the repo is
-    unreadable (no such repo or no access: GitHub answers both with 404). An
-    absent workflows dir on a readable repo is {}. Non-404 errors RAISE."""
+def fetch_repo(owner, repo, token):
+    """(state, {path: text} of .github/workflows/*.y(a)ml, all file paths, private).
+    state is None if the repo is unreadable (no such repo or no access: GitHub
+    answers both with 404), "archived", or "ok". An absent workflows dir on a
+    readable repo is {}. paths is None when the tree was truncated. Non-404
+    errors RAISE."""
     status, body, _ = _get(f"{API}/repos/{owner}/{repo}", token)
     if status == 404:
-        return None, {}
+        return None, {}, [], False
     if status != 200:
         raise RuntimeError(f"{owner}/{repo}: HTTP {status} reading repo metadata")
     meta = json.loads(body)
     if meta.get("archived"):
-        return "archived", {}
-    status, body, _ = _get(f"{API}/repos/{owner}/{repo}/contents/.github/workflows", token)
-    if status == 404:
-        return "ok", {}
+        return "archived", {}, [], meta.get("private", False)
+    # One recursive tree call yields every path: the workflow list and the
+    # applicability inputs (*.tf, flake.nix, lockfiles) with no clone. 404/409 is an
+    # empty repo. A truncated tree cannot be trusted for "absent", so paths is None.
+    status, body, _ = _get(f"{API}/repos/{owner}/{repo}/git/trees/HEAD?recursive=1", token)
+    if status in (404, 409):
+        return "ok", {}, [], meta.get("private", False)
     if status != 200:
-        raise RuntimeError(f"{owner}/{repo}: HTTP {status} listing .github/workflows")
+        raise RuntimeError(f"{owner}/{repo}: HTTP {status} reading the git tree")
+    tree = json.loads(body)
+    paths = [t["path"] for t in tree.get("tree", []) if t.get("type") == "blob"]
+    if tree.get("truncated"):
+        status, body, _ = _get(f"{API}/repos/{owner}/{repo}/contents/.github/workflows", token)
+        if status not in (200, 404):
+            raise RuntimeError(f"{owner}/{repo}: HTTP {status} listing .github/workflows")
+        wf_paths = [f["path"] for f in (json.loads(body) if status == 200 else []) if f.get("type") == "file"]
+        paths = None
+    else:
+        wf_paths = [p for p in paths if re.fullmatch(r"\.github/workflows/[^/]+", p)]
     files = {}
-    for f in json.loads(body):
-        if f.get("type") == "file" and f["name"].endswith((".yml", ".yaml")):
-            st, b, _ = _get(f"{API}/repos/{owner}/{repo}/contents/{f['path']}", token,
-                            accept="application/vnd.github.raw+json")
-            if st != 200:
-                raise RuntimeError(f"{owner}/{repo}: HTTP {st} reading {f['path']}")
-            files[f["path"]] = b.decode("utf-8", "replace")
-    return "ok", files
+    for p in wf_paths:
+        if not p.endswith((".yml", ".yaml")):
+            continue
+        # raw.githubusercontent is not metered against the API budget (see RAW above).
+        st, b, _ = _get(f"{RAW}/{owner}/{repo}/HEAD/{p}", token, accept="*/*")
+        if st != 200:
+            raise RuntimeError(f"{owner}/{repo}: HTTP {st} reading {p}")
+        files[p] = b.decode("utf-8", "replace")
+    return "ok", files, paths, meta.get("private", False)
+
+
+def fetch_rulesets(org, token):
+    """Org rulesets that inject workflows, as `ruleset_model` dicts, or None when
+    the token cannot read org rulesets (403/404). Other errors RAISE."""
+    status, body, _ = _get(f"{API}/orgs/{org}/rulesets?per_page=100", token)
+    if status in (403, 404):
+        return None
+    if status != 200:
+        raise RuntimeError(f"{org}: HTTP {status} listing rulesets")
+
+    def read_workflow(w):
+        st, b, _ = _get(f"{API}/repositories/{w['repository_id']}", token)
+        if st != 200:
+            raise RuntimeError(f"HTTP {st} resolving repository id {w['repository_id']}")
+        full = json.loads(b)["full_name"]
+        ref = w.get("ref") or "HEAD"
+        st, b, _ = _get(f"{API}/repos/{full}/contents/{w['path']}?ref={ref}", token,
+                        accept="application/vnd.github.raw+json")
+        if st != 200:
+            raise RuntimeError(f"{full}: HTTP {st} reading required workflow {w['path']}@{ref}")
+        return b.decode("utf-8", "replace")
+
+    models = []
+    for summary in json.loads(body):
+        if summary.get("enforcement") != "active":
+            continue
+        st, b, _ = _get(f"{API}/orgs/{org}/rulesets/{summary['id']}", token)
+        if st != 200:
+            raise RuntimeError(f"{org}: HTTP {st} reading ruleset {summary['id']}")
+        m = ruleset_model(json.loads(b), read_workflow)
+        if m:
+            models.append(m)
+    return models
 
 
 def format_findings(name, findings):
@@ -409,9 +625,19 @@ def format_findings(name, findings):
 def concerns_main(args, root, token):
     concerns = parse_concerns((root / CONCERNS_FILE).read_text())
     if not token:
-        print("::error::--concerns needs a token: it lists each repo's workflows through the API "
-              "(60 requests/hour unauthenticated, far fewer than the org needs)")
+        print("::error::--concerns needs a token in GH_TOKEN or GITHUB_TOKEN (the literal "
+              "`proxy-injected` sentinel does not count): it reads each repo's git tree through "
+              "the API, 60 requests/hour unauthenticated, far fewer than the org needs")
         return 1
+    rulesets = fetch_rulesets(args.org, token)
+    if rulesets is None:
+        print(f"::warning::the token cannot read {args.org} rulesets (needs org administration "
+              "read): required-baseline coverage is NOT counted, so ruleset-supplied tools show as MISSING")
+        rulesets = []
+    for rs in rulesets:
+        if rs["unsupported"]:
+            print(f"::warning::ruleset {rs['name']} has conditions this census cannot evaluate "
+                  f"({', '.join(rs['unsupported'])}); not counted")
     if args.repos:
         listing = [{"ref": _repo_ref(n.strip(), args.org), "private": False}
                    for n in args.repos.split(",") if n.strip()]
@@ -422,6 +648,8 @@ def concerns_main(args, root, token):
                 for n in (args.extra_repos or "").split(",") if n.strip()]
 
     examined, exempt, unreadable, errors, report = [], [], [], [], {}
+    all_rows, out_rows = {}, []
+    checked_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for r in listing:
         owner, name = r["ref"]
         full = f"{owner}/{name}"
@@ -429,7 +657,7 @@ def concerns_main(args, root, token):
             exempt.append(full)
             continue
         try:
-            state, files = fetch_workflows(owner, name, token)
+            state, files, paths, private = fetch_repo(owner, name, token)
         except RuntimeError as e:
             errors.append(str(e))
             continue
@@ -439,16 +667,29 @@ def concerns_main(args, root, token):
             exempt.append(full)
         else:
             examined.append(full)
-            report[full] = classify_concerns(files, concerns)
+            covered = ruleset_covered(rulesets, args.org, owner, name, private, paths)
+            rows = evaluate_concerns(files, concerns, paths, covered)
+            report[full] = findings_from_rows(rows, files)
+            all_rows[full] = rows
+            out_rows += jsonl_rows(full, rows, report[full], checked_at)
 
     kinds = lambda k: sum(1 for fs in report.values() for f in fs if f["kind"] == k)
+    states = lambda s, via=None: sum(1 for rs in all_rows.values() for r in rs
+                                     if r["state"] == s and (via is None or r["via"] == via))
     summary = {
         "examined": len(examined), "exempt": len(exempt), "unreadable": len(unreadable),
         "missing": kinds("MISSING"), "duplicate": kinds("DUPLICATE"),
         "build_in_pr_heuristic": kinds("BUILD-IN-PR"),
+        "not_applicable": states("n/a"),
+        "present": sum(1 for rs in all_rows.values() for r in rs if r["via"]),
+        "present_via_ruleset": sum(1 for rs in all_rows.values() for r in rs if r["via"] == "org-ruleset"),
+        "rulesets": [rs["name"] for rs in rulesets],
         "repos_clean": sum(1 for fs in report.values() if not fs), "errors": len(errors),
     }
-    if args.json:
+    if args.json and args.json != "-":
+        with open(args.json, "w") as fh:
+            fh.writelines(json.dumps(r, sort_keys=True) + "\n" for r in out_rows)
+    if args.json == "-":
         print(json.dumps({"summary": summary, "repos": report, "unreadable": unreadable,
                           "exempt": exempt, "errors": errors}, indent=1))
     else:
@@ -485,7 +726,10 @@ def main(argv=None):
     # usable from a session anyway, for spot-checking a handful by name.
     ap.add_argument("--repos", help="comma-separated repo names; skips org enumeration")
     ap.add_argument("--repo-root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    ap.add_argument("--json", action="store_true", help="emit the full report as JSON")
+    ap.add_argument("--json", nargs="?", const="-", metavar="PATH",
+                    help="bare: emit the full report as JSON on stdout. With --concerns and a PATH: "
+                         "write one JSON object per (repo, concern) line to PATH (the readable "
+                         "report stays on stdout)")
     ap.add_argument("--fail-on-lag", action="store_true", help="exit 1 if any caller is behind")
     ap.add_argument("--concerns", action="store_true",
                     help="concerns census: per repo, report MISSING/DUPLICATE security concerns "
@@ -502,6 +746,13 @@ def main(argv=None):
     if args.concerns:
         return concerns_main(args, root, token)
     tpl = template_pin(root)
+    if not args.repos and not token:
+        # Run 47023890550: the org listing 403'd on the runner's shared IP (60/hour
+        # unauthenticated) and the step died with a bare HTTP 403. Say what is missing.
+        print("::error::listing the org needs a token in GH_TOKEN or GITHUB_TOKEN (the unauthenticated "
+              "API limit of 60 requests/hour is shared per runner IP and was already spent). "
+              "Set `env: GH_TOKEN: ${{ github.token }}` on the step, or pass --repos.")
+        return 1
 
     if args.repos:
         listing = [{"name": n.strip(), "private": False} for n in args.repos.split(",") if n.strip()]
