@@ -157,6 +157,12 @@ concerns:
     status: planned
     plan: each language's own linter and type checker (clippy, deno lint/check, tsc, ruff), called by one lane per language, not per repo
 
+  - concern: syntax-trees
+    stage: pr
+    domain: quality
+    status: planned
+    plan: parse the changed files with the native parser (syn, Python ast, go/ast, oxc, rnix-parser) and tree-sitter; source only, no dependencies, no build; outputs keyed by blob hash so merge reuses them
+
   - concern: static-accessibility
     stage: pr
     domain: accessibility
