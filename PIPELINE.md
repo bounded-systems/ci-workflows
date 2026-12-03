@@ -125,8 +125,11 @@ Being retired as duplicates:
   remove once the org sweep owns the weekly rescan;
 - the baseline's old inline OSV and `dependency-review` jobs, already removed;
 - `repo-standard.yml`'s own OSV and `dependency-review` jobs;
-- CodeQL (org code-security configuration 256966), approved by Bobby on 2026-12-02
-  now that Semgrep runs on every PR.
+- CodeQL default setup at `pr`, approved by Bobby on 2026-12-02 now that Semgrep
+  runs on every PR. Done 2026-12-03: the source was org code-security configuration
+  17 ("GitHub recommended"); every repo moved to configuration 306652, which is the
+  same with CodeQL default setup off. CodeQL is not dropped: its deeper,
+  cross-function analysis comes back weekly as `code-dataflow` at `scheduled`.
 
 ### 3. merge: safe to build, then build
 
@@ -187,8 +190,12 @@ Concerns: `liveness`, `production-logs`, `audit-logs`, `runtime-threats`.
 
 - **Org sweep.** osv-scanner, gitleaks and zizmor run weekly over every org repo,
   including idle repos no PR touches. A ruleset workflow runs only on PRs, so this
-  is the only thing that rescans those. The first manual run on 2026-12-02 took
-  about 5 s for osv over 98 repos and found findings in 35 repos (zod 4.4.3 in 23).
+  is the only thing that rescans those. `org-sweep.yml` (ci-workflows#66) runs
+  Tuesdays; its first run (2026-12-03) scanned 91 repos in about 1m43s.
+- **Code dataflow.** CodeQL's interprocedural taint tracking (user input reaching a
+  query, a shell or a path across functions and files) finds what Semgrep's
+  single-file patterns miss. It is too slow for `pr` (minutes, and a build for
+  compiled languages), so it runs weekly and its findings go to facto.
 - **Attack surface (EASM).** What the internet sees: DNS, hosts, open services and
   certificates (subfinder, httpx, nuclei).
 - **Repo posture.** OpenSSF Scorecard over every repo.
@@ -196,7 +203,7 @@ Concerns: `liveness`, `production-logs`, `audit-logs`, `runtime-threats`.
 - **Links, pipeline performance, CI cost, flaky tests.** See below.
 - **ASPM.** See below.
 
-Concerns: `org-sweep`, `attack-surface`, `repo-posture`, `dependency-freshness`, `broken-links`, `pipeline-performance`, `ci-cost`, `flaky-tests`, `findings-posture`.
+Concerns: `org-sweep`, `code-dataflow`, `attack-surface`, `repo-posture`, `dependency-freshness`, `broken-links`, `pipeline-performance`, `ci-cost`, `flaky-tests`, `findings-posture`.
 
 ## ASPM: the layer over everything
 
