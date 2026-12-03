@@ -301,7 +301,10 @@ them as facts keyed by repo, package (purl) and advisory. Once the facts are the
 
 ### Code structure in facto (`code-graph`)
 
-This is planned, not built. facto holds one graph (`todo:facto:one-graph`), so code
+Phase 1 (`Repo`, `LaneRun`, `Finding`, `Package`, `Advisory`) is built as
+`tools/facto-load.py`, which writes a bulk-upsert body and never calls facto; the
+other rows and the load itself are planned. The ids below are what the loader emits.
+facto holds one graph (`todo:facto:one-graph`), so code
 facts join the people, meetings, trips and decisions already there.
 
 **What is loaded, and what is not.** Whole trees are millions of nodes and change on
@@ -313,13 +316,28 @@ every commit, so they stay in the binary cache under their hash. facto gets:
 | **Commit** | `commit:<repo>@<sha>` | the merge run; `main` only |
 | **Document** | `doc:<repo>:<path>@<blob>` | `scip` documents |
 | **Symbol** | `sym:<scip symbol string>` | `scip`; exported symbols first |
-| **Package** | `pkg:<purl>` | the SBOM, shared with ASPM |
-| **Advisory** | `adv:<osv id>` | osv-scanner |
-| **Finding** | `finding:<tool>:<rule>:<doc>:<line>` | SARIF from every lane |
-| **LaneRun** | `run:<lane>:<repo>@<sha>` | the lane-metrics record |
+| **Package** | the purl itself, which already begins `pkg:` (`pkg:npm/left-pad@1.3.0`; nix packages are `pkg:nix/<name>@<version>`) | phase 1: the org-sweep osv JSON and vulnxscan's `vulns.csv`; later the SBOM, shared with ASPM |
+| **Advisory** | `adv:<osv or CVE id>` | the same two sources; later osv-scanner in every lane |
+| **Finding** | `finding:<tool>:<rule>:<doc>:<line>`, where `<doc>` is `<repo>:<path>` in phase 1 and the Document id once Documents exist; `<line>` is the text `None` when the tool reports none | phase 1: the raw output of gitleaks, semgrep, trivy, tflint and zizmor (org-sweep); later SARIF from every lane |
+| **LaneRun** | `run:<lane>.<tool>:<repo>@<sha>`, one per lane-metrics record | the lane-metrics record |
 | **CodeIndex** | `index:<repo>@<sha>:<language>` | the store path and hash of each layer, plus `metrics.json` |
 
-Edges follow the org rule `<label>:<src>:<dst>`: `contains` (Commit→Document),
+Why the loader departs from the first draft of the table:
+- `LaneRun` carries the tool because a lane runs several tools on one sha (code-scan
+  runs four), so `<lane>:<repo>@<sha>` would merge them. An org-sweep record names the
+  org, not a repo, in `<repo>`, so its run has no `Repo` vertex; its findings name their
+  repos.
+- `Finding` has no blob sha in `<doc>` because phase 1 has no Document vertices. When
+  phase 2 adds them, `<doc>` becomes the Document id and the Finding ids change with it;
+  that re-keys them once.
+- `Package` drops the second `pkg:` because a purl already starts with it. The osv
+  ecosystem maps to the purl type (`PyPI` is `pypi`, `Go` is `golang`); a nix package
+  from vulnxscan is `pkg:nix/<name>@<version>`.
+- A prop the tool did not report is left out of the vertex, so absent means unreported.
+
+Edges follow the org rule `<label>:<src>:<dst>`. Phase 1 emits only `found_by`
+(Finding→LaneRun) and `affects` (Advisory→Package); a `Finding` carries its `repo` and
+`path` as props, with no edge to `Repo`. The full set, as planned: `contains` (Commit→Document),
 `defines` and `references` (Document→Symbol), `implements` (Symbol→Symbol),
 `provided_by` (Symbol→Package, from the SCIP package field), `affects`
 (Advisory→Package), `in` (Finding→Document), `at` (Finding→Symbol, when a finding's
