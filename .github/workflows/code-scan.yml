@@ -1,0 +1,222 @@
+name: code-scan
+
+# Reusable scan of a repo's OWN code for bounded-systems (ci-workflows#43).
+#
+# osv-scan.yml and sbom-scan.yml look at DEPENDENCIES. This lane looks at what the repo
+# itself wrote:
+#   (a) gitleaks  - secrets committed anywhere in the repo's history;
+#   (b) Semgrep OSS (community edition) - insecure code patterns in the current tree.
+#
+# SAME SUPPLY-CHAIN POLICY AS osv-scan.yml (see its header): the org enforces full-SHA
+# pinning and a third-party action can invoke nested actions by tag, which pinning the
+# parent cannot exempt. So no gitleaks-action and no semgrep action. gitleaks is a release
+# binary pinned by version + sha256; Semgrep is a container image pinned by digest. The
+# only `uses:` are first-party actions/* pinned by full SHA.
+#
+# Both tools always run, and both results are visible in the log, before a final triage
+# step decides the outcome. A finding in one never hides the other.
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: Runner label for the scan job. Must have Docker (ubuntu-latest does).
+        type: string
+        default: ubuntu-latest
+      scan-path:
+        description: >-
+          Directory Semgrep scans, relative to the repository root. gitleaks always
+          scans the whole repository's history regardless: a secret committed under a
+          path you do not scan is still a leaked secret.
+        type: string
+        default: "."
+      ref:
+        description: >-
+          Ref to check out. Defaults to the commit that triggered the caller, which is
+          what you want; set it only when scanning something other than the caller's ref.
+        type: string
+        default: ""
+      report-only:
+        description: >-
+          Downgrade FINDINGS (leaked secrets, Semgrep rule hits) from a hard failure to
+          a warning. This is an ADOPTION GRACE SETTING, not a posture choice: see
+          osv-scan.yml and REMEDIATION.md. Tool and network failures still fail hard
+          regardless. Note a leaked secret is not cleared by fixing the tree: rotate it,
+          then allowlist the commit in .gitleaks.toml with a reason.
+        type: boolean
+        default: false
+      grace-expires:
+        description: >-
+          Date (YYYY-MM-DD) on which `report-only` grace stops applying. From this date
+          findings fail hard again. Omit and the grace is unbounded (allowed, but the
+          lane warns on every run). A malformed value fails CLOSED. Same semantics as
+          osv-scan.yml. Has no effect unless `report-only` is true.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  code:
+    name: code-scan
+    runs-on: ${{ inputs.runs-on }}
+    steps:
+      # fetch-depth: 0 is load-bearing. gitleaks scans COMMITS, so under the default
+      # shallow checkout (depth 1) it would see exactly one commit and a secret added in
+      # an earlier commit of the same PR, then "removed" in a later one, would pass.
+      # Full depth makes the PR's whole history, and the base branch's, visible.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Version and digest are deliberately NOT inputs: a matched pair (see osv-scan.yml).
+      #
+      # Provenance: the digest was computed by downloading the release asset and running
+      # sha256sum, then cross-checked against the upstream-published checksums file
+      # (https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_checksums.txt),
+      # which lists the same value for gitleaks_8.30.1_linux_x64.tar.gz. That file sits
+      # next to the asset it vouches for, so it catches corruption and mismatched mirrors,
+      # not a compromised release. The digest is the control; re-derive it on every bump.
+      - name: Install gitleaks v8.30.1 (digest-pinned)
+        env:
+          GITLEAKS_VERSION: v8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "${RUNNER_TEMP}/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION#v}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/gitleaks.tar.gz" -C /usr/local/bin gitleaks
+          gitleaks version
+
+      # The step records the exit code instead of failing on it; the triage step at the
+      # end is the only place that decides pass/fail. gitleaks exits 1 on BOTH "leaks
+      # found" and "tool error" by default, which would make a broken run
+      # indistinguishable from a finding. `--exit-code 2` gives leaks their own code, so
+      # 0 = clean, 2 = leaks, anything else (including 1) = the tool did not run.
+      # --redact keeps the secret itself out of the public CI log. A `.gitleaks.toml` in
+      # the repo is picked up automatically for allowlisting.
+      - name: Scan git history for secrets (gitleaks)
+        id: gitleaks
+        run: |
+          set -uo pipefail
+          set +e
+          gitleaks git --no-banner --redact --verbose --exit-code 2 .
+          rc=$?
+          echo "rc=${rc}" >> "$GITHUB_OUTPUT"
+          echo "gitleaks exited ${rc}"
+          exit 0
+
+      # WHY A DIGEST-PINNED IMAGE AND NOT `pip install semgrep==X --require-hashes`:
+      # --require-hashes demands a hash for EVERY transitive dependency, so the pin would
+      # be a ~60-line generated requirements file that has to be regenerated and
+      # re-reviewed on every bump, and the wheel set differs per Python/platform. The
+      # image digest is ONE content-addressed pin covering the Python deps and
+      # semgrep-core together; `docker run` refuses an image whose content does not
+      # match it. The tag in the comment is for humans only: the digest is the control.
+      #
+      # The digest below is the multi-arch OCI index for semgrep/semgrep:1.188.0. It was
+      # verified by fetching the index manifest from the Docker Hub registry API and
+      # running sha256sum over the bytes (a manifest's digest IS the sha256 of its bytes),
+      # not by copying the registry's digest header.
+      #
+      # RUN-TIME NETWORK DEPENDENCY, STATED PLAINLY: `--config p/default` makes Semgrep
+      # fetch its RULES from the semgrep.dev registry on every run. The engine is pinned;
+      # the ruleset is NOT. Rules can change between two runs of the same commit, so a PR
+      # can go red with no code change, and registry unavailability is a tool failure
+      # (fails hard, never green). Vendoring a rules file would pin them at the cost of
+      # losing updates; that trade was not made here. `--metrics=off` and
+      # `--disable-version-check` keep the run from sending telemetry or checking for
+      # a newer Semgrep.
+      - name: Scan code for insecure patterns (Semgrep OSS)
+        id: semgrep
+        env:
+          # semgrep/semgrep:1.188.0
+          SEMGREP_IMAGE: semgrep/semgrep@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
+          SCAN_PATH: ${{ inputs.scan-path }}
+        run: |
+          set -uo pipefail
+          set +e
+          # --user keeps files the container touches owned by the runner user, and
+          # HOME=/tmp gives Semgrep a writable home under that unprivileged uid.
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "${PWD}/${SCAN_PATH}:/src" -w /src \
+            "${SEMGREP_IMAGE}" \
+            semgrep scan --config p/default --error --metrics=off --disable-version-check
+          rc=$?
+          echo "rc=${rc}" >> "$GITHUB_OUTPUT"
+          echo "semgrep exited ${rc}"
+          exit 0
+
+      - name: Triage results
+        env:
+          GITLEAKS_RC: ${{ steps.gitleaks.outputs.rc }}
+          SEMGREP_RC: ${{ steps.semgrep.outputs.rc }}
+          REPORT_ONLY: ${{ inputs.report-only }}
+          GRACE_EXPIRES: ${{ inputs.grace-expires }}
+        run: |
+          set -uo pipefail
+          # Exit codes are triaged, not propagated. Only a FINDING is downgradable by
+          # report-only: gitleaks 2 (leaks, by the --exit-code above) and semgrep 1
+          # (findings, by --error). An empty rc means the capture step did not run.
+          # Anything else is a tool, network or usage failure and fails hard in every
+          # mode: a lane that cannot run must never report green.
+          case "${GITLEAKS_RC}" in
+            0|2) ;;
+            *)
+              echo "::error::gitleaks exited '${GITLEAKS_RC}' - a tool failure, not a clean"\
+                   "scan. Failing regardless of report-only."
+              exit 1
+              ;;
+          esac
+          case "${SEMGREP_RC}" in
+            0|1) ;;
+            *)
+              echo "::error::semgrep exited '${SEMGREP_RC}' - a tool or network failure (the"\
+                   "registry rules are fetched at run time), not a clean scan. Failing"\
+                   "regardless of report-only."
+              exit 1
+              ;;
+          esac
+          if [ "${GITLEAKS_RC}" = "0" ] && [ "${SEMGREP_RC}" = "0" ]; then
+            echo "code-scan: gitleaks and semgrep both clean."
+            exit 0
+          fi
+          [ "${GITLEAKS_RC}" = "2" ] && echo "::error::gitleaks found leaked secret(s) in git history. See the log above."
+          [ "${SEMGREP_RC}" = "1" ] && echo "::error::semgrep found issue(s). See the log above."
+          if [ "${REPORT_ONLY}" != "true" ]; then
+            exit 1
+          fi
+          today="$(date -u +%Y-%m-%d)"
+          if [ -z "${GRACE_EXPIRES}" ]; then
+            echo "::warning::Findings downgraded by report-only adoption grace with NO"\
+                 "EXPIRY. The check is not failing and nothing will ever make it fail."\
+                 "Set 'grace-expires: YYYY-MM-DD', or clear the findings and drop"\
+                 "'report-only'. See REMEDIATION.md."
+            exit 0
+          fi
+          # Fail CLOSED on a malformed date: a typo must not be the most permissive
+          # setting available.
+          case "${GRACE_EXPIRES}" in
+            [0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]) ;;
+            *)
+              echo "::error::grace-expires is '${GRACE_EXPIRES}', which is not YYYY-MM-DD."\
+                   "Failing closed rather than granting grace on an unparseable date."
+              exit 1
+              ;;
+          esac
+          # Lexicographic compare is exact for zero-padded ISO-8601; grace lasts through
+          # its final day.
+          if [[ "${GRACE_EXPIRES}" < "${today}" ]]; then
+            echo "::error::report-only grace EXPIRED on ${GRACE_EXPIRES} (today is"\
+                 "${today}). Findings now fail hard, as intended. Clear them, or move the"\
+                 "date deliberately and say why."
+            exit 1
+          fi
+          echo "::warning::Findings present. This repo runs the code-scan lane in"\
+               "report-only adoption grace until ${GRACE_EXPIRES}, so the check is NOT"\
+               "failing. Fix them, then drop 'report-only'."
+          exit 0
