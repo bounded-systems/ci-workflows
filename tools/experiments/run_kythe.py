@@ -92,13 +92,15 @@ def run_go(kythe, subject, out):
     module = next(l.split()[1] for l in (subject / "go.mod").read_text().splitlines() if l.startswith("module "))
     goroot = subprocess.run(["go", "env", "GOROOT"], capture_output=True, text=True).stdout.strip()
     rc, s1 = sh([ex, "-output", str(work / "go.kzip"), "-corpus", env["KYTHE_CORPUS"], "-goroot", goroot,
-                 "-continue", module + "/..."],
+                 "-v", module + "/..."],
                 out / "go-extract.log", cwd=subject, env=env)
     kzips = sorted(work.glob("*.kzip"))
     res["extract_seconds"], res["extract_exit_code"], res["kzips"] = s1, rc, [k.name for k in kzips]
     if rc != 0 or not kzips:
         res["status"] = "tool_failure"
         res["log_tail"] = tail(out / "go-extract.log")
+        res["work_dir"] = sorted(p.name for p in work.iterdir())
+        res["subject_dir"] = sorted(p.name for p in subject.iterdir())
         return res, ["kythe go extraction failed"]
     entries = out / "go.entries"
     with open(entries, "wb") as f:
