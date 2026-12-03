@@ -7,7 +7,7 @@ textproto: no TypeScript or Python indexer. So the one runnable headless target 
 the subject is the code-database Go fixture. The TypeScript subject is recorded as not
 runnable, with the release's own indexer list as the evidence.
 
-Go: `runextractor golang` (go_extractor) builds a .kzip from the module, `go_indexer` turns
+Go: `go_extractor` builds a .kzip from the module, `go_indexer` turns
 it into a stream of entries, `entrystream` decodes it to JSON lines. Entries are counted
 (fact entries and edge entries), nodes are the distinct vnames that carry a
 /kythe/node/kind fact, and edges are the edge entries.
@@ -84,8 +84,11 @@ def run_go(kythe, subject, out):
     env = dict(os.environ, KYTHE_CORPUS="bounded-systems/ci-workflows", KYTHE_ROOT_DIRECTORY=str(subject),
                KYTHE_OUTPUT_DIRECTORY=str(work), GOFLAGS="-buildvcs=false", CGO_ENABLED="0")
     t0 = time.time()
-    rc, s1 = sh([str(kythe / "tools/runextractor"), "golang", f"-extractor={kythe}/extractors/go_extractor",
-                 "./..."],
+    # v0.0.76's runextractor has no golang subcommand (cc and java only): the Go extractor is
+    # the go_extractor binary, which reads the KYTHE_* environment. Its help goes in the log.
+    ex = str(kythe / "extractors/go_extractor")
+    sh([ex, "-help"], out / "go-extract-help.log", cwd=subject, env=env)
+    rc, s1 = sh([ex, "-output", str(work / "go.kzip"), "-corpus", env["KYTHE_CORPUS"], "./..."],
                 out / "go-extract.log", cwd=subject, env=env)
     kzips = sorted(work.glob("*.kzip"))
     res["extract_seconds"], res["extract_exit_code"], res["kzips"] = s1, rc, [k.name for k in kzips]

@@ -70,16 +70,16 @@ def main(out):
         else:
             rc, _, size = sh(["docker", "image", "inspect", "--format", "{{.Size}}", IMAGE], 60)
             run["image_bytes"] = int(size.strip()) if rc == 0 and size.strip().isdigit() else None
-            probe = ("for d in ~/.cabal/bin ~/.hsthrift/bin /usr/local/bin; do echo \"== $d\"; ls $d 2>&1; done; "
-                     "command -v glean glean-server flow 2>&1; glean --help 2>&1 | head -40; "
-                     "ls /glean-code/glean/schema/source 2>&1 | head -5")
+            probe = ("for d in /glean-demo /glean-demo/bin /usr/local/bin; do echo \"== $d\"; ls $d 2>&1; done; "
+                     "command -v glean glean-server flow 2>&1; "
+                     "find / -xdev \\( -iname '*scip*' -o -iname '*lsif*' \\) -not -path '/proc/*' 2>/dev/null | head -10")
             rc, secs, log = sh(["docker", "run", "--rm", "--entrypoint", "bash", IMAGE, "-c", probe], 300)
             run["inventory_exit_code"], run["inventory_seconds"], run["inventory"] = rc, secs, lines(log, 80)
             run["scip_indexer_in_image"] = [n for n in SCIP_NAMES if n in log]
-            # The smallest real use of the CLI: a database from the image's own schema.
-            use = ("mkdir -p /tmp/gdb && glean --db-root /tmp/gdb --schema dir:/glean-code/glean/schema/source "
-                   "create --repo probe/1 --finish </dev/null 2>&1 && glean --db-root /tmp/gdb "
-                   "--schema dir:/glean-code/glean/schema/source list 2>&1")
+            # The smallest real use of the CLI: an empty database on the schema the binary was
+            # compiled against, finished, then listed and its statistics read.
+            use = ("mkdir -p /tmp/gdb && glean --db-root /tmp/gdb create --repo probe/1 --finish </dev/null 2>&1 "
+                   "&& glean --db-root /tmp/gdb list 2>&1 && glean --db-root /tmp/gdb stats --db probe/1 2>&1")
             rc, secs, log = sh(["docker", "run", "--rm", "--entrypoint", "bash", IMAGE, "-c", use], 300)
             run["cli_use_exit_code"], run["cli_use_seconds"], run["cli_use"] = rc, secs, lines(log, 20)
             ran = rc == 0

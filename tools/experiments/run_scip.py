@@ -155,7 +155,7 @@ def run_subject(name, tool, subject, out):
 
 
 def main(subjects_dir, out):
-    out = pathlib.Path(out)
+    out = pathlib.Path(out).resolve()  # the indexers run with the subject as cwd
     out.mkdir(parents=True, exist_ok=True)
     subjects_dir = pathlib.Path(subjects_dir)
     results, failures = [], []
