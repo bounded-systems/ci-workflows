@@ -233,6 +233,12 @@ jobs:
       # code-structure experiments (code-structure-experiments.yml).
       - name: GASTM mapper and matcher
         run: python3 test/test_gastm_experiments.py
+      # The lane-metrics records: shape, parsers over stored lane-raw fixtures, and that the
+      # lanes' stamp steps derive nothing and never gate a lane. Then the facto loader over the same.
+      - name: lane-metrics records
+        run: python3 test/test_lane_metrics.py
+      - name: facto loader (code-graph phase 1)
+        run: python3 test/test_facto_load.py
       # The pure half of the caller-pin reconciler: extraction and classification.
       # The census itself needs the network and the org, so it lives in
       # caller-pins.yml — but the rule that a stale pin is a VALID commit, and that

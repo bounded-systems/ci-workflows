@@ -1,0 +1,95 @@
+verbose: Linting all workflow files in repository: /home/runner/work/ci-workflows/ci-workflows
+verbose: Detected project: /home/runner/work/ci-workflows/ci-workflows
+verbose: Collected 15 YAML files
+verbose: Linting 15 files
+verbose: Linting .github/workflows/self-test.yml
+verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+verbose: Linting .github/workflows/env-record.yml
+verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+verbose: Linting .github/workflows/org-sweep.yml
+verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+verbose: verbose: Found 0 parse errors in 0 ms for .github/workflows/self-test.yml
+Linting .github/workflows/iac-scan.yml
+verbose: verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Found 0 parse errors in 0 ms for .github/workflows/env-record.yml
+verbose: Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Found total 0 errors in 0 ms for .github/workflows/env-record.yml
+verbose: Linting .github/workflows/caller-pins.yml
+verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+verbose: Found 0 parse errors in 0 ms for .github/workflows/org-sweep.yml
+verbose: Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Found 0 parse errors in 0 ms for .github/workflows/caller-pins.yml
+verbose: Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Found total 0 errors in 0 ms for .github/workflows/org-sweep.yml
+verbose: Linting .github/workflows/nix-scan.yml
+verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+verbose: Found total 0 errors in 0 ms for .github/workflows/caller-pins.yml
+verbose: Found 0 parse errors in 0 ms for .github/workflows/iac-scan.yml
+verbose: Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Linting .github/workflows/claim-sweep.yml
+verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+verbose: Found total 0 errors in 1 ms for .github/workflows/iac-scan.yml
+verbose: Linting .github/workflows/front-desk-add.yml
+verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+verbose: Found 0 parse errors in 0 ms for .github/workflows/claim-sweep.yml
+verbose: Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Found total 0 errors in 0 ms for .github/workflows/claim-sweep.yml
+verbose: Linting .github/workflows/code-database-check.yml
+verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+verbose: Linting .github/workflows/release-tag.yml
+verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+verbose: verbose: Found 0 parse errors in 0 ms for .github/workflows/front-desk-add.yml
+verbose: Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Linting .github/workflows/sbom-scan.yml
+verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+verbose: Found total 0 errors in 0 ms for .github/workflows/front-desk-add.yml
+Found 0 parse errors in 0 ms for .github/workflows/release-tag.yml
+verbose: Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Found total 0 errors in 0 ms for .github/workflows/release-tag.yml
+verbose: Linting .github/workflows/env-check-drift.yml
+verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+verbose: Linting .github/workflows/code-scan.yml
+verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+verbose: Found 0 parse errors in 0 ms for .github/workflows/env-check-drift.yml
+verbose: Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Found total 0 errors in 0 ms for .github/workflows/env-check-drift.yml
+verbose: Found 0 parse errors in 0 ms for .github/workflows/sbom-scan.yml
+verbose: Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Found total 0 errors in 0 ms for .github/workflows/sbom-scan.yml
+verbose: Linting .github/workflows/pr-claim.yml
+verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+verbose: Found 0 parse errors in 1 ms for .github/workflows/pr-claim.yml
+verbose: Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Found total 0 errors in 1 ms for .github/workflows/pr-claim.yml
+verbose: Found 0 parse errors in 1 ms for .github/workflows/code-database-check.yml
+verbose: Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Found 0 parse errors in 0 ms for .github/workflows/code-scan.yml
+verbose: Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Found total 0 errors in 1 ms for .github/workflows/code-database-check.yml
+verbose: Found total 0 errors in 0 ms for .github/workflows/code-scan.yml
+verbose: Found 0 parse errors in 2 ms for .github/workflows/nix-scan.yml
+verbose: Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Linting .github/workflows/osv-scan.yml
+verbose: Using project at /home/runner/work/ci-workflows/ci-workflows
+verbose: Found total 0 errors in 4 ms for .github/workflows/self-test.yml
+verbose: Found total 0 errors in 3 ms for .github/workflows/nix-scan.yml
+verbose: Found 0 parse errors in 0 ms for .github/workflows/osv-scan.yml
+verbose: Rule "shellcheck" was disabled since shellcheck command name was empty
+verbose: Rule "pyflakes" was disabled since pyflakes command name was empty
+verbose: Found total 0 errors in 0 ms for .github/workflows/osv-scan.yml
+verbose: Found 0 errors in 15 files

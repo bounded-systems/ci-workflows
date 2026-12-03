@@ -1,0 +1,2 @@
+trivy	1	test/fixtures/iac	0
+tflint	1	test/fixtures/iac	2

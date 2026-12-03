@@ -1,0 +1,1 @@
+{"lane":"iac-scan","tool":"tflint","tool_version":"0.66.0","rc":null,"started_at":1796273216,"ended_at":1796273216,"repo":"bounded-systems/ci-workflows","sha":"9f8e52abcfd64cbd66d9c6cf4f396cf7c672fb90","stage":"pr","trigger":"pull_request","lane_result":"success"}

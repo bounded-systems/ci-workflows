@@ -1,0 +1,6 @@
+ INFO zizmor: 🌈 zizmor v1.33.1
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/auto-merge.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/claim-sweep.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/deploy.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/pr-claim.yml
+ INFO audit: zizmor: 🌈 completed ./.github/workflows/standard.yml

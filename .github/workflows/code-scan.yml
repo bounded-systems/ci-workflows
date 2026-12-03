@@ -96,6 +96,8 @@ jobs:
           echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/gitleaks.tar.gz" | sha256sum -c -
           tar -xzf "${RUNNER_TEMP}/gitleaks.tar.gz" -C /usr/local/bin gitleaks
           gitleaks version
+          # lane-metrics: the pinned version, written for the record (best effort).
+          { mkdir -p "${RUNNER_TEMP}/lane-raw" && echo "${GITLEAKS_VERSION#v}" > "${RUNNER_TEMP}/lane-raw/gitleaks.version"; } || true
 
       # The step records the exit code instead of failing on it; the triage step at the
       # end is the only place that decides pass/fail. gitleaks exits 1 on BOTH "leaks
@@ -104,13 +106,22 @@ jobs:
       # 0 = clean, 2 = leaks, anything else (including 1) = the tool did not run.
       # --redact keeps the secret itself out of the public CI log. A `.gitleaks.toml` in
       # the repo is picked up automatically for allowlisting.
+      #
+      # lane-metrics: from this same run, a JSON report (the leaks; a bare list) and the
+      # tool's own log (commits and bytes scanned) are kept in lane-raw/ next to the exit
+      # code and the start/end times. The log is printed after the run, as before.
       - name: Scan git history for secrets (gitleaks)
         id: gitleaks
         run: |
           set -uo pipefail
           set +e
-          gitleaks git --no-banner --redact --verbose --exit-code 2 .
+          raw="${RUNNER_TEMP:-/tmp}/lane-raw"; mkdir -p "${raw}" 2>/dev/null || raw=.; t0="$(date +%s)"
+          gitleaks git --no-banner --redact --verbose --exit-code 2 \
+            --report-format json --report-path "${raw}/gitleaks.json" . \
+            > "${raw}/gitleaks.out" 2> "${raw}/gitleaks.err"
           rc=$?
+          cat "${raw}/gitleaks.out" "${raw}/gitleaks.err"
+          echo "${t0} $(date +%s)" > "${raw}/gitleaks.time"; echo "${rc}" > "${raw}/gitleaks.rc"
           echo "rc=${rc}" >> "$GITHUB_OUTPUT"
           echo "gitleaks exited ${rc}"
           exit 0
@@ -145,13 +156,18 @@ jobs:
         run: |
           set -uo pipefail
           set +e
+          raw="${RUNNER_TEMP:-/tmp}/lane-raw"; mkdir -p "${raw}" 2>/dev/null || raw=.; t0="$(date +%s)"
           # --user keeps files the container touches owned by the runner user, and
           # HOME=/tmp gives Semgrep a writable home under that unprivileged uid.
+          # lane-metrics: --json-output writes Semgrep's JSON (paths.scanned, results,
+          # version) beside the text report in the log; same run, no second scan.
           docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
-            -v "${PWD}/${SCAN_PATH}:/src" -w /src \
+            -v "${PWD}/${SCAN_PATH}:/src" -v "${raw}:/lane-raw" -w /src \
             "${SEMGREP_IMAGE}" \
-            semgrep scan --config p/default --error --metrics=off --disable-version-check
+            semgrep scan --config p/default --error --metrics=off --disable-version-check \
+              --json-output=/lane-raw/semgrep.json
           rc=$?
+          echo "${t0} $(date +%s)" > "${raw}/semgrep.time"; echo "${rc}" > "${raw}/semgrep.rc"
           echo "rc=${rc}" >> "$GITHUB_OUTPUT"
           echo "semgrep exited ${rc}"
           exit 0
@@ -173,6 +189,7 @@ jobs:
           echo "${ZIZMOR_SHA256}  ${RUNNER_TEMP}/zizmor.tar.gz" | sha256sum -c -
           tar -xzf "${RUNNER_TEMP}/zizmor.tar.gz" -C /usr/local/bin zizmor
           zizmor --version
+          { mkdir -p "${RUNNER_TEMP}/lane-raw" && echo "${ZIZMOR_VERSION#v}" > "${RUNNER_TEMP}/lane-raw/zizmor.version"; } || true
 
       # zizmor's exit codes: 0 clean; 11-14 findings (highest severity informational,
       # low, medium, high); 1 error during audit; 2 bad arguments; 3 no inputs collected.
@@ -191,8 +208,13 @@ jobs:
         run: |
           set -uo pipefail
           set +e
-          zizmor --offline --persona regular --no-progress --color never .
+          # lane-metrics: stdout (the report, ending in the per-severity counts) and
+          # stderr (a "completed <input>" line per audited file) are kept, then printed.
+          raw="${RUNNER_TEMP:-/tmp}/lane-raw"; mkdir -p "${raw}" 2>/dev/null || raw=.; t0="$(date +%s)"
+          zizmor --offline --persona regular --no-progress --color never . \
+            > "${raw}/zizmor.out" 2> "${raw}/zizmor.err"
           rc=$?
+          cat "${raw}/zizmor.out" "${raw}/zizmor.err"
           # 3 means "no inputs". That is N/A only when the repo really has nothing zizmor
           # reads (workflows, action.yml, dependabot config), checked independently here;
           # otherwise 3 stays a tool failure. Repos with no workflows got a red code-scan
@@ -200,6 +222,7 @@ jobs:
           if [ "${rc}" = "3" ] && [ -z "$(find . -path ./.git -prune -o \( -path './.github/workflows/*.yml' -o -path './.github/workflows/*.yaml' -o -name action.yml -o -name action.yaml -o -path './.github/dependabot.yml' -o -path './.github/dependabot.yaml' \) -type f -print -quit)" ]; then
             rc=na
           fi
+          echo "${t0} $(date +%s)" > "${raw}/zizmor.time"; echo "${rc}" > "${raw}/zizmor.rc"
           echo "rc=${rc}" >> "$GITHUB_OUTPUT"
           echo "zizmor exited ${rc}"
           exit 0
@@ -221,6 +244,7 @@ jobs:
           echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/actionlint.tar.gz" | sha256sum -c -
           tar -xzf "${RUNNER_TEMP}/actionlint.tar.gz" -C /usr/local/bin actionlint
           actionlint -version
+          { mkdir -p "${RUNNER_TEMP}/lane-raw" && echo "${ACTIONLINT_VERSION#v}" > "${RUNNER_TEMP}/lane-raw/actionlint.version"; } || true
 
       # actionlint's exit codes: 0 clean; 1 findings (lint errors); 2 bad command-line
       # options; 3 fatal error (e.g. no workflows found, unreadable file). Only 1 is a
@@ -237,18 +261,26 @@ jobs:
         run: |
           set -uo pipefail
           set +e
-          actionlint -no-color -shellcheck= -pyflakes=
+          # lane-metrics: -verbose makes actionlint report how many workflow files it
+          # linted ("Linting N files") and which; findings stay on stdout. Both are kept
+          # and printed.
+          raw="${RUNNER_TEMP:-/tmp}/lane-raw"; mkdir -p "${raw}" 2>/dev/null || raw=.; t0="$(date +%s)"
+          actionlint -verbose -no-color -shellcheck= -pyflakes= \
+            > "${raw}/actionlint.out" 2> "${raw}/actionlint.err"
           rc=$?
+          cat "${raw}/actionlint.out" "${raw}/actionlint.err"
           # 3 is N/A only when there is no workflow file at all (checked independently);
           # any other 3 is a fatal error and stays a tool failure.
           if [ "${rc}" = "3" ] && [ -z "$(find .github/workflows -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) -print -quit 2>/dev/null)" ]; then
             rc=na
           fi
+          echo "${t0} $(date +%s)" > "${raw}/actionlint.time"; echo "${rc}" > "${raw}/actionlint.rc"
           echo "rc=${rc}" >> "$GITHUB_OUTPUT"
           echo "actionlint exited ${rc}"
           exit 0
 
       - name: Triage results
+        id: triage
         env:
           GITLEAKS_RC: ${{ steps.gitleaks.outputs.rc }}
           SEMGREP_RC: ${{ steps.semgrep.outputs.rc }}
@@ -344,3 +376,43 @@ jobs:
                "report-only adoption grace until ${GRACE_EXPIRES}, so the check is NOT"\
                "failing. Fix them, then drop 'report-only'."
           exit 0
+
+      # lane-raw (PIPELINE.md, "Introspection"): the lane uploads the raw output its tools already
+      # wrote (reports and logs, nothing re-run) plus one small stamp per tool, written by the
+      # shell below. tools/lane-metrics.py derives the lane-metrics record from that, offline;
+      # no derivation lives in this workflow. It never decides the lane's result: `if: always()`
+      # so a red lane is stamped too, `continue-on-error`, and a failure is a warning with exit 0.
+      - name: Stamp lane-raw
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          LANE: code-scan
+          RAW: ${{ runner.temp }}/lane-raw
+          TOOLS: gitleaks semgrep zizmor actionlint
+          LANE_RESULT: ${{ steps.triage.outcome }}
+        run: |
+          set -uo pipefail
+          q() { if [ -n "$1" ]; then printf '"%s"' "$1"; else printf null; fi; }
+          n() { if [ -n "$1" ]; then printf '%s' "$1"; else printf null; fi; }
+          case "${GITHUB_EVENT_NAME}" in
+            pull_request*|merge_group) s=pr ;; push) s=merge ;; schedule) s=scheduled ;; *) s= ;;
+          esac
+          for t in ${TOOLS}; do
+            a=; b=; read -r a b < "${RAW}/${t}.time" 2>/dev/null || true
+            printf '{"lane":%s,"tool":%s,"tool_version":%s,"rc":%s,"started_at":%s,"ended_at":%s,"repo":%s,"sha":%s,"stage":%s,"trigger":%s,"lane_result":%s}\n' \
+              "$(q "${LANE}")" "$(q "${t}")" "$(q "$(cat "${RAW}/${t}.version" 2>/dev/null)")" \
+              "$(q "$(cat "${RAW}/${t}.rc" 2>/dev/null)")" "$(n "${a}")" "$(n "${b}")" \
+              "$(q "${REPO:-${GITHUB_REPOSITORY}}")" "$(q "${GITHUB_SHA}")" "$(q "${STAGE:-${s}}")" \
+              "$(q "${GITHUB_EVENT_NAME}")" "$(q "${LANE_RESULT:-}")" > "${RAW}/${t}.stamp.json" \
+              || echo "::warning::lane-raw: could not stamp ${t}; the lane result is unaffected."
+          done
+          exit 0
+
+      - name: Upload lane-raw
+        if: ${{ always() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lane-raw-code-scan
+          path: ${{ runner.temp }}/lane-raw/
+          if-no-files-found: warn
