@@ -68,12 +68,18 @@
             in check "code-database-syntax-${language}" [ s ] "${chk} syntax ${s} ${language} ${toString min} ${parser}";
           linux = nixpkgs.legacyPackages.${system}.stdenv.isLinux;
           packs = packsFor system;
-          db = language: src: min: scipTool: extra:
+          # codeql: "codeql" or "none" (no extractor for the language, Nix)
+          db = language: src: min: scipTool: codeql: extra:
             let d = c.codeDatabase ({ inherit src language; } // extra);
-            in { inherit d; check = check "code-database-db-${language}" [ d ] "${chk} db ${d} ${language} ${toString min} ${scipTool}"; };
-          tsDb = db "javascript-typescript" (fixtures + "/ts") 4 "" { };
-          pyDb = db "python" (fixtures + "/py") 3 "" { };
-          goDb = db "go" (fixtures + "/go") 2 "scip-go" { buildCommand = "go build ./..."; buildInputs = [ pkgs.go ]; };
+            in { inherit d; check = check "code-database-db-${language}" [ d ] "${chk} db ${d} ${language} ${toString min} ${scipTool} ${codeql}"; };
+          scip = language: src: tool:
+            let s = c.scipIndex { inherit src language; };
+            in check "code-database-scip-${language}" [ s ] "${chk} scip ${s} ${tool}";
+          tsDb = db "javascript-typescript" (fixtures + "/ts") 4 "scip-typescript" "codeql" { };
+          pyDb = db "python" (fixtures + "/py") 3 "scip-python" "codeql" { };
+          goDb = db "go" (fixtures + "/go") 2 "scip-go" "codeql" { buildCommand = "go build ./..."; buildInputs = [ pkgs.go ]; };
+          rsDb = db "rust" (fixtures + "/rs") 3 "rust-analyzer" "codeql" { };
+          nixDb = db "nix" (fixtures + "/nix") 2 "none" "none" { };
           analyze = d: pack: queries: rule: files:
             let a = c.codeqlAnalyze { db = d; packs = pack; inherit queries; };
             in check "code-database-analyze-${d.language}" [ a ] "${chk} sarif ${a}/results.sarif ${rule} ${files}";
@@ -83,10 +89,16 @@
           code-database-syntax-ts = syntax "javascript-typescript" (fixtures + "/ts") 4 "typescript-compiler-api";
           code-database-syntax-py = syntax "python" (fixtures + "/py") 4 "python-ast";
           code-database-syntax-go = syntax "go" (fixtures + "/go") 2 "go/ast";
-          # scip: only Go has an indexer in nixpkgs (scip-go); TS and Python do not.
-          code-database-scip-go =
-            let s = c.scipIndex { src = fixtures + "/go"; language = "go"; };
-            in check "code-database-scip-go" [ s ] "${chk} scip ${s} scip-go";
+          code-database-syntax-rs = syntax "rust" (fixtures + "/rs") 3 "syn";
+          code-database-syntax-nix = syntax "nix" (fixtures + "/nix") 2 "rnix-parser";
+          # scip: scip-go and rust-analyzer are nixpkgs'; scip-typescript and scip-python
+          # are packaged here (nix/pkgs).
+          code-database-scip-go = scip "go" (fixtures + "/go") "scip-go";
+          code-database-scip-ts = scip "javascript-typescript" (fixtures + "/ts") "scip-typescript";
+          code-database-scip-py = scip "python" (fixtures + "/py") "scip-python";
+          code-database-scip-rs = scip "rust" (fixtures + "/rs") "rust-analyzer";
+          # Nix has no CodeQL and no SCIP: the join still builds, with those layers null.
+          code-database-db-nix = nixDb.check;
         }
         # The CodeQL half is Linux-only: its tracer and extractors are Linux-first and the
         # Linux CI runner is the proof.
@@ -94,6 +106,7 @@
           code-database-db-ts = tsDb.check;
           code-database-db-py = pyDb.check;
           code-database-db-go = goDb.check;
+          code-database-db-rs = rsDb.check;
           code-database-analyze-ts = analyze tsDb.d packs.javascript
             [ "codeql/javascript-queries:Security/CWE-078/CommandInjection.ql" ]
             "js/command-line-injection" "server.ts shell.ts";
