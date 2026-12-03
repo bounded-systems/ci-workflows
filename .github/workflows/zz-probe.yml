@@ -1,0 +1,29 @@
+name: zz-probe
+on:
+  push:
+    branches: [code-structure-experiments]
+permissions:
+  contents: read
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          IMG=semgrep/semgrep@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
+          d="docker run --rm --user $(id -u):$(id -g) -e HOME=/tmp -v $PWD/test/fixtures/code-database:/src -w /src $IMG"
+          $d semgrep show --help 2>&1 | head -30 || true
+          $d semgrep show dump-ast --help 2>&1 | head -40 || true
+          mkdir -p out
+          $d semgrep show dump-ast --lang python --json py/helpers/shell.py > out/py.json 2> out/py.err || echo rc=$?
+          $d semgrep show dump-ast --lang python py/helpers/shell.py > out/py.txt 2>> out/py.err || echo rc=$?
+          $d semgrep show dump-ast --lang ts --json ts/src/shell.ts > out/ts.json 2> out/ts.err || echo rc=$?
+          $d semgrep show dump-ast --lang go --json go/main.go > out/go.json 2> out/go.err || echo rc=$?
+          $d semgrep show dump-ast --lang rust --json /dev/null > out/rs.json 2> out/rs.err || echo rc=$?
+          head -c 3000 out/py.json; echo; head -c 1500 out/py.txt; echo; head -c 600 out/ts.json; cat out/*.err | head -20
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe
+          path: out
