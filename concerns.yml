@@ -217,7 +217,13 @@ concerns:
     stage: merge
     domain: quality
     status: planned
-    plan: the build also emits the code's structure as derivation outputs keyed on the source - a CodeQL database (extracted while the compiler runs, so compiled languages need no second build) and a tree-sitter AST (git-ast); cached, and read by code-dataflow, semgrep and facto instead of each re-parsing
+    plan: the build also emits the code's structure as derivation outputs keyed on the source - a CodeQL database (extracted inside the build derivation while the compiler runs), the native AST (syn, Python ast, go/ast, TypeScript compiler or oxc, rnix-parser; tree-sitter only where none exists), a tree-sitter CST across languages, and SCIP symbols; cached, and read by code-dataflow, semgrep and code-graph instead of each re-parsing
+
+  - concern: code-graph
+    stage: merge
+    domain: quality
+    status: planned
+    plan: a loader at merge upserts SCIP symbols, documents, findings (SARIF), packages, advisories and lane-metrics runs into facto's one graph with deterministic ids; trees stay in the binary cache; answers reachability, blast radius and findings by symbol as queries
 
   - concern: deploy-authorization
     stage: merge
