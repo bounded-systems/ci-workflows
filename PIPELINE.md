@@ -459,7 +459,7 @@ Python, Rust) and writes lane-metrics records:
 | **Joern CPG** | does a code property graph loaded into facto answer reachability questions CodeQL's database cannot share | it finds a flow, or answers a cross-repo query, that CodeQL or SCIP misses |
 | **Fraunhofer AISEC CPG** | same question; Java/Kotlin library and a Neo4j export | as above, at lower cost than Joern |
 | **Semgrep generic AST to GASTM** | Semgrep's generic AST (open source, in semgrep-core) already is a generic AST for ~30 languages; export it into an OMG GASTM-shaped schema | the export keeps enough to rebuild a native tree's structure for 3 languages |
-| **GASTM to Semgrep** | the opposite: GASTM as the input Semgrep-style patterns match against | only if the first export works; likely not worth a second matcher |
+| **Patterns over GASTM** | the opposite: Semgrep-style patterns (metavariables, `...`) matched against the GASTM trees; a second matcher is acceptable (Bobby, 2026-12-03) | one pattern matches the same construct in several languages where Semgrep needs a rule per language |
 | **SCIP everything** | all symbols, not only exported ones | rows, load and query time stay in budget |
 | **Kythe** | cross-references through compiler extractors | it resolves references SCIP leaves unresolved |
 | **Glean** | Meta's fact store and Angle queries beside facto | a query facto cannot express |
