@@ -118,6 +118,36 @@ jobs:
   baseline:
     uses: ./.github/workflows/baseline.yml
 
+  # baseline.yml's discover step diffs `HEAD^1 HEAD`. In a repo whose tree has a file
+  # named HEAD, git calls that ambiguous (exit 128) unless the revisions end in `--`.
+  # This repo has no such file, so the job builds a scratch repo that does, and runs the
+  # diff line extracted from baseline.yml itself, so the check cannot drift from the step.
+  discover-head-file:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: discover's diff works in a repo with a file named HEAD
+        run: |
+          set -euo pipefail
+          line="$(grep -F 'changed="$(git diff --name-only' .github/workflows/baseline.yml)"
+          [ "$(printf '%s\n' "$line" | wc -l)" -eq 1 ]
+          scratch="$(mktemp -d)"
+          cd "$scratch"
+          git init -q
+          git config user.email ci@example.invalid
+          git config user.name ci
+          git config commit.gpgsign false
+          echo x > HEAD
+          git add HEAD
+          git commit -qm one
+          echo y > changed.nix
+          git add changed.nix
+          git commit -qm two
+          eval "$line"
+          [ "$changed" = "changed.nix" ]
+
   # Exercises env-check-drift.yml end to end against this repo's own canonical file.
   # ci-workflows has no .claude/hooks/ of its own, so `path` points at tools/ — the
   # bytes are the same ones every caller is measured against, so a pass here means the
