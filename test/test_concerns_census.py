@@ -202,6 +202,33 @@ class TestBuildInPr(unittest.TestCase):
         self.assertIn("[heuristic]", "\n".join(cp.format_findings("r", b)))
 
 
+class TestPersonalBaseline(unittest.TestCase):
+    """baseline.yml is the composition for repos outside the org ruleset. A caller of it
+    must count as covering every concern its lanes own, and the file itself must keep
+    its promises: lanes by local path, report-only, a timeout on every job it runs."""
+
+    TEXT = (ROOT / ".github" / "workflows" / "baseline.yml").read_text()
+    CALLER = f"on: pull_request\njobs:\n  b:\n    uses: {LANE}baseline.yml@" + "a" * 40 + "\n"
+
+    def test_a_baseline_caller_covers_every_lane_concern(self):
+        got = missing(cp.classify_concerns(wf(baseline=self.CALLER), CONCERNS))
+        self.assertEqual(got, set())
+
+    def test_lanes_are_called_by_local_path_and_report_only(self):
+        body = cp.strip_comments(self.TEXT)
+        for lane in ("sbom-scan", "code-scan", "iac-scan", "nix-scan"):
+            self.assertIn(f"uses: ./.github/workflows/{lane}.yml\n", body, lane)
+        self.assertNotIn("bounded-systems/ci-workflows", body)
+        self.assertEqual(body.count("report-only: true"), 4)
+
+    def test_every_job_that_runs_steps_has_a_timeout(self):
+        # A `uses:` job cannot carry timeout-minutes; the lane's own job does.
+        self.assertIn("timeout-minutes", self.TEXT)
+        for lane in ("sbom-scan", "code-scan", "iac-scan", "nix-scan"):
+            lane_text = (ROOT / ".github" / "workflows" / f"{lane}.yml").read_text()
+            self.assertRegex(lane_text, r"(?m)^    timeout-minutes: \d+$", lane)
+
+
 class TestFormatAndExemption(unittest.TestCase):
     def test_exempt_list_names_the_three_org_repos(self):
         self.assertEqual(cp.EXEMPT_REPOS, {"ci-workflows", ".github", ".github-private"})

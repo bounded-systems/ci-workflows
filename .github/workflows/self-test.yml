@@ -88,6 +88,13 @@ jobs:
       report-only: true
       grace-expires: "2027-02-28"
 
+  # Runs baseline.yml (the composition personal repos call) end to end: proves the local
+  # `./` lane paths resolve, discover emits its facts, and the jobs it gates are skipped
+  # or run as declared. Report-only by construction; nix-scan runs only when a change
+  # touches *.nix or flake.lock.
+  baseline:
+    uses: ./.github/workflows/baseline.yml
+
   # Exercises env-check-drift.yml end to end against this repo's own canonical file.
   # ci-workflows has no .claude/hooks/ of its own, so `path` points at tools/ — the
   # bytes are the same ones every caller is measured against, so a pass here means the
