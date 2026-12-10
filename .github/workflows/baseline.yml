@@ -17,6 +17,14 @@ name: baseline
 #   nix-scan   only when the PR touches *.nix or flake.lock; skips with a notice when the
 #              flake has no packages.x86_64-linux.default (auto mode, `flake-output` empty)
 #
+# PRIVATE CALLERS SKIP THE WHOLE BASELINE. Every lane here runs on GitHub-hosted runners,
+# and hosted minutes are not paid for (a spend decision, 2026-12-10). A private repo's
+# hosted job never starts; it fails on billing instead. `discover` is skipped for private
+# repos, so every lane that needs it is skipped too. Nothing gates on this file, so a skip
+# costs no merge. The lanes cannot simply move to the self-hosted runners: code-scan runs
+# Semgrep with `docker run`, and code-scan and sbom-scan install into /usr/local/bin.
+# Runner users there have neither docker nor root.
+#
 # REPORT-ONLY, always: findings are warnings, never a block (a personal repo has no
 # required checks to block on). Tool and network failures still fail hard, as in every
 # lane. A repo's own PR test jobs stay where they are; this runs beside them.
@@ -55,6 +63,8 @@ permissions:
 
 jobs:
   discover:
+    # Private repos: hosted minutes are unpaid, see the header. Every lane needs this job.
+    if: github.event.repository.private != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
