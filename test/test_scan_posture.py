@@ -45,31 +45,21 @@ def extract_step(name):
     return "\n".join(body) + "\n"
 
 
-# The scan step runs the scanner only through the job's pinned launcher (see OSV_RUN in
-# osv-scan.yml), which needs the real binary, its pin and /usr/bin/python3 -- none of which
-# exist here or in the nix sandbox. These tests are about the step's exit-code triage, so
-# the one launcher call is swapped for the stub on PATH. The launcher itself is tested
-# below (Launcher), against the same text the workflow carries.
-LAUNCH = '/usr/bin/python3 -I -c "$OSV_RUN" "$OSV_DIR/osv-scanner" "$OSV_SHA256" '
+# The scan step runs the scanner by absolute path, chosen by a GitHub expression on runner.environment (see osv-scan.yml). That
+# expression is the one call; these tests swap it for the path of their stub, so the triage runs exactly as written.
+STORE = "/nix/store/69jfy7z8hdbbdxnrzllx9qlx6yky3c78-osv-scanner-2.7.0"
+CALL = ("\"${{ runner.environment == 'github-hosted' && '/usr/local/bin/osv-scanner' || '"
+        + STORE + "/bin/osv-scanner' }}\"")
 
 
-def extract_scan_step():
+def extract_scan_step(scanner):
     body = extract_step("Scan dependencies for known vulnerabilities")
-    assert body.count(LAUNCH) == 1, "the scan step must call the scanner exactly once, through the pinned launcher"
-    return body.replace(LAUNCH, "osv-scanner ")
+    assert body.count(CALL) == 1, "the scan step must call the scanner exactly once, by the runner-kind expression"
+    return body.replace(CALL, '"%s"' % scanner)
 
 
-def extract_launcher():
-    """The job-level OSV_RUN block (env:, `OSV_RUN: |`), dedented."""
-    lines = WORKFLOW.read_text().split("\n")
-    at = next(i for i, l in enumerate(lines) if l.strip() == "OSV_RUN: |")
-    base = len(lines[at]) - len(lines[at].lstrip()) + 2
-    body = []
-    for l in lines[at + 1:]:
-        if l.strip() and (len(l) - len(l.lstrip())) < base:
-            break
-        body.append(l[base:])
-    return "\n".join(body) + "\n"
+def extract_realise_step():
+    return extract_step("Realise osv-scanner 2.7.0 from nixpkgs (self-hosted)")
 
 
 def extract_discovery_step():
@@ -85,7 +75,7 @@ class ScanPosture(unittest.TestCase):
             stub.write_text(f'#!/bin/sh\necho "stub scanner"\nexit {scanner_exit}\n')
             stub.chmod(0o755)
             script = td / "step.sh"
-            script.write_text(extract_scan_step())
+            script.write_text(extract_scan_step(stub))
             return subprocess.run(
                 # -e exactly as GitHub does it. This is the point of the test.
                 ["bash", "-e", str(script)],
@@ -127,7 +117,7 @@ class ScanPosture(unittest.TestCase):
 
     def test_step_actually_clears_errexit(self):
         # Guards the fix directly, so the intent survives a future refactor of the body.
-        self.assertRegex(extract_scan_step(), r"(?m)^\s*set \+e\s*$")
+        self.assertRegex(extract_scan_step("/x"), r"(?m)^\s*set \+e\s*$")
 
     def test_empty_target_list_fails_loudly(self):
         # The step is gated on discovery's count != 0, so an empty TARGETS means the
@@ -137,6 +127,116 @@ class ScanPosture(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("::error::", r.stdout)
         self.assertNotIn("stub scanner", r.stdout)
+
+
+    def test_a_wrong_pinned_path_fails_and_never_falls_back_to_path(self):
+        # The pinned path is missing (a wrong pin, or a runner without it): the step must fail hard in every mode, and an
+        # osv-scanner on PATH must never run in its place.
+        for ro in ("false", "true"):
+            with self.subTest(report_only=ro), tempfile.TemporaryDirectory() as td:
+                td = pathlib.Path(td)
+                decoy = td / "osv-scanner"
+                decoy.write_text('#!/bin/sh\necho "decoy on PATH"\nexit 0\n')
+                decoy.chmod(0o755)
+                script = td / "step.sh"
+                script.write_text(extract_scan_step(td / "missing" / "bin" / "osv-scanner"))
+                r = subprocess.run(["bash", "-e", str(script)], capture_output=True, text=True,
+                                   env={"PATH": f"{td}:" + os.environ.get("PATH", "/usr/bin:/bin"), "REPORT_ONLY": ro,
+                                        "GRACE_EXPIRES": "", "TARGETS": "--lockfile=stub.lock"})
+                self.assertEqual(r.returncode, 127, r.stdout + r.stderr)
+                self.assertIn("::error::", r.stdout)
+                self.assertNotIn("decoy on PATH", r.stdout)
+
+
+class Pins(unittest.TestCase):
+    def test_the_store_path_appears_only_where_it_is_used_and_agrees(self):
+        text = WORKFLOW.read_text()
+        code = [l for l in text.split("\n") if not l.strip().startswith("#")]
+        uses = [l for l in code if "/nix/store/" in l]
+        self.assertEqual(len(uses), 2, uses)                       # the realise step's P= and the scan call
+        self.assertTrue(all(STORE in l for l in uses), uses)
+        self.assertIn("P=" + STORE, extract_realise_step())
+
+    def test_every_scanner_call_is_an_absolute_path(self):
+        for name in ("Install osv-scanner v2.4.0 (digest-pinned)", "Realise osv-scanner 2.7.0 from nixpkgs (self-hosted)",
+                     "Scan dependencies for known vulnerabilities"):
+            for l in extract_step(name).split("\n"):
+                t = l.strip()
+                if t.startswith("#") or "osv-scanner" not in t or "releases/download" in t:
+                    continue
+                for w in t.replace('"', " ").split():
+                    if w.endswith("osv-scanner") and not w.startswith("/") and not w.startswith("$P/") and "/" in w:
+                        self.fail(f"relative scanner path in {name}: {t}")
+                    self.assertNotEqual(w, "osv-scanner", f"bare osv-scanner (PATH lookup) in {name}: {t}")
+
+    def test_the_two_install_steps_are_exclusive_by_runner_kind(self):
+        text = WORKFLOW.read_text()
+        self.assertIn("      - name: Install osv-scanner v2.4.0 (digest-pinned)\n        if: runner.environment == 'github-hosted'\n", text)
+        self.assertIn("      - name: Realise osv-scanner 2.7.0 from nixpkgs (self-hosted)\n        if: runner.environment != 'github-hosted'\n", text)
+
+
+class Realise(unittest.TestCase):
+    """The self-hosted step's own checks, run for real under bash -e. `nix` and `nix-store` are fakes that answer the two config
+    keys and the realise; the store path is a directory this test controls. The checks themselves are the workflow's text."""
+
+    def run_realise(self, trusted_users="root", require_sigs="true", writable=False):
+        with tempfile.TemporaryDirectory() as td:
+            td = pathlib.Path(td)
+            nixbin = td / "nixbin"; nixbin.mkdir()
+            (nixbin / "nix").write_text('#!/bin/sh\n[ "$1 $2 $3 $4" = "--extra-experimental-features nix-command config show" ] || exit 9\ncase "$5" in require-sigs) echo %s ;; trusted-users) echo "%s" ;; *) exit 9 ;; esac\n'
+                                        % (require_sigs, trusted_users))
+            (nixbin / "nix-store").write_text('#!/bin/sh\n[ "$1" = --realise ] && echo "$2"\n')
+            store = td / "store"; pth = store / "osv"; (pth / "bin").mkdir(parents=True)
+            scanner = pth / "bin" / "osv-scanner"
+            scanner.write_text('#!/bin/sh\necho "scanner ran $*"\n')
+            for f in (nixbin / "nix", nixbin / "nix-store", scanner):
+                f.chmod(0o755)
+            if not writable:
+                for d in (scanner, pth / "bin", pth, store):
+                    d.chmod(0o555)
+            body = extract_realise_step()
+            assert body.count("P=" + STORE) == 1 and body.count("NIX=/nix/var/nix/profiles/default/bin") == 1
+            body = body.replace("P=" + STORE, f"P={pth}").replace("NIX=/nix/var/nix/profiles/default/bin", f"NIX={nixbin}")
+            body = body.replace("for f in /nix/store ", f"for f in {store} ")
+            script = td / "step.sh"; script.write_text(body)
+            try:
+                return subprocess.run(["bash", "-e", str(script)], capture_output=True, text=True,
+                                      env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")})
+            finally:
+                for d in (store, pth, pth / "bin"):
+                    d.chmod(0o755)
+
+    def me(self):
+        return subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+
+    def group(self):
+        return subprocess.run(["id", "-gn"], capture_output=True, text=True).stdout.strip()
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write a 0555 directory")
+    def test_root_only_trust_and_a_read_only_path_run_the_scanner(self):
+        r = self.run_realise()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("scanner ran --version", r.stdout)
+
+    def test_a_daemon_that_trusts_this_user_refuses(self):
+        for tu in (f"root {self.me()}", "*", f"root @{self.group()}"):
+            with self.subTest(trusted_users=tu):
+                r = self.run_realise(trusted_users=tu)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("::error::", r.stdout)
+                self.assertNotIn("scanner ran", r.stdout)
+
+    def test_signatures_not_required_refuses(self):
+        r = self.run_realise(require_sigs="false")
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("scanner ran", r.stdout)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can write anything")
+    def test_a_path_this_user_can_write_refuses(self):
+        r = self.run_realise(writable=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("writable by", r.stdout)
+        self.assertNotIn("scanner ran", r.stdout)
 
 
 class Discovery(unittest.TestCase):
@@ -310,55 +410,6 @@ class GraceExpiry(unittest.TestCase):
         # on a cleaned-up repo must not change behaviour in either direction.
         self.assertEqual(self.run_step(1, "false", self._offset(-1)).returncode, 1)
         self.assertEqual(self.run_step(0, "false", self._offset(-1)).returncode, 0)
-
-
-@unittest.skipUnless(hasattr(os, "memfd_create") and os.path.isdir("/proc/self/fd"), "the launcher execs from a memfd (Linux)")
-class Launcher(unittest.TestCase):
-    """OSV_RUN executes only bytes whose sha256 is the pin, and it executes the bytes it checked."""
-
-    def run_launcher(self, binary, pin, *args):
-        return subprocess.run([sys.executable, "-I", "-c", extract_launcher(), str(binary), pin, *args],
-                              capture_output=True, text=True, env={})
-
-    def stub(self, td, code):
-        p = pathlib.Path(td) / "osv-scanner"
-        p.write_text(f"#!/bin/sh\necho stub \"$@\"\nexit {code}\n")
-        p.chmod(0o755)
-        import hashlib
-        return p, hashlib.sha256(p.read_bytes()).hexdigest()
-
-    def test_the_pinned_bytes_run_with_their_arguments_and_exit_code(self):
-        with tempfile.TemporaryDirectory() as td:
-            p, pin = self.stub(td, 3)
-            r = self.run_launcher(p, pin, "scan", "source")
-            self.assertEqual(r.returncode, 3, r.stderr)
-            self.assertIn("stub scan source", r.stdout)
-
-    def test_a_wrong_pin_refuses_and_runs_nothing(self):
-        with tempfile.TemporaryDirectory() as td:
-            p, _ = self.stub(td, 0)
-            r = self.run_launcher(p, "0" * 64, "--version")
-            self.assertNotEqual(r.returncode, 0)
-            self.assertIn("does not match the pinned sha256", r.stderr)
-            self.assertNotIn("stub", r.stdout)
-
-    def test_a_swapped_file_refuses(self):
-        with tempfile.TemporaryDirectory() as td:
-            p, pin = self.stub(td, 0)
-            p.write_text("#!/bin/sh\necho swapped\n")
-            r = self.run_launcher(p, pin)
-            self.assertNotEqual(r.returncode, 0)
-            self.assertNotIn("swapped", r.stdout)
-
-    def test_every_scanner_call_in_the_workflow_goes_through_the_launcher(self):
-        text = WORKFLOW.read_text()
-        calls = [l for l in text.split("\n") if "osv-scanner" in l and not l.strip().startswith("#")
-                 and re.search(r'(^|\s)("?\$[{]?(dir|OSV_DIR)[}]?/osv-scanner"?)(\s|$)', l)]
-        self.assertTrue(calls)
-        for l in calls:
-            if "curl" in l or "-o " in l:
-                continue
-            self.assertIn('/usr/bin/python3 -I -c "$OSV_RUN"', l, l)
 
 
 if __name__ == "__main__":

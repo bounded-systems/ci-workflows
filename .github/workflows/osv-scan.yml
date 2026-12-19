@@ -64,26 +64,15 @@ jobs:
   deps:
     name: osv-scan
     runs-on: ${{ inputs.runs-on }}
-    # The pin and the launcher are job-wide and live only here, in the workflow text, which nothing at run time can rewrite (a
-    # file or GITHUB_ENV can be). OSV_RUN reads the scanner's bytes, checks their sha256 against OSV_SHA256, copies those same bytes
-    # into an anonymous in-memory file (memfd) and executes that: the bytes executed are the bytes checked. It runs as
-    # `/usr/bin/python3 -I -c "$OSV_RUN" <binary> <sha256> <args>` (absolute path: no PATH lookup; -I: no import from the working
-    # directory, no user site, no PYTHON* environment).
-    env:
-      OSV_VERSION: v2.4.0
-      OSV_SHA256: 15314940c10d26af9c6649f150b8a47c1262e8fc7e17b1d1029b0e479e8ed8a0
-      OSV_RUN: |
-        import hashlib, os, sys
-        path, want = sys.argv[1], sys.argv[2]
-        with open(path, "rb") as f:
-            data = f.read()
-        if hashlib.sha256(data).hexdigest() != want:
-            sys.exit(f"osv-scanner at {path} does not match the pinned sha256 {want}; refusing to run it")
-        fd = os.memfd_create("osv-scanner", 0)
-        view = memoryview(data)
-        while view:
-            view = view[os.write(fd, view):]
-        os.execv(f"/proc/self/fd/{fd}", ["osv-scanner"] + sys.argv[3:])
+    # Which scanner runs, by runner kind (runner.environment, set by GitHub, not by the job):
+    #   self-hosted   osv-scanner 2.7.0 from nixpkgs fa45202b90a351983649116adb577827b2a9a679 (bdelanghe/home's nixpkgs lock), the
+    #                 fixed store path /nix/store/69jfy7z8hdbbdxnrzllx9qlx6yky3c78-osv-scanner-2.7.0.
+    #                 The runner's nix-daemon writes it, root-owned and read-only, and only with a signature
+    #                 from a key in the daemon's trusted-public-keys (require-sigs). A job user can't write, swap or chmod it, so no
+    #                 download, digest or copy of ours stands between the check and the exec. The path is a literal in the run text of
+    #                 the two steps that use it, never an env value (GITHUB_ENV can be written by the job). No nix there: the job fails.
+    #   github-hosted the release binary, digest-pinned, into /usr/local/bin, as on main: the hosted VM is the job's alone.
+    # Bump the self-hosted pin by editing both literals (test/test_scan_posture.py checks they agree).
     steps:
       # Same pin as the org's .github/repo-standard.yml and required-baseline.yml, so
       # there is one checkout SHA to bump across the org rather than two.
@@ -120,31 +109,42 @@ jobs:
       # (egress policy), so the transparency-log inclusion proof was NOT checked. The
       # recipe in the repo README reproduces the check anywhere with open egress.
       - name: Install osv-scanner v2.4.0 (digest-pinned)
-        # A self-hosted runner's job user cannot write /usr/local/bin (curl exit 23 on bd-ci-eval, bounded-systems/infra#1122), so the
-        # binary lands in a fresh mktemp directory (random name, mode 0700) under the job's RUNNER_TEMP, and NOTHING is added to PATH.
-        # A file can still be swapped by another process of the same user (several self-hosted runners share one user), so the file
-        # is never what runs: every run goes through the job's OSV_RUN launcher (job env above), which executes only bytes that match
-        # the pin. A swap at any moment makes the run fail; it cannot substitute a binary. OSV_DIR (GITHUB_ENV) only says where to
-        # read: pointing it elsewhere reaches the same check.
-        # Fleet runners (bd-ci-eval) carry the scanner preinstalled ROOT-OWNED at /usr/local/lib/ghrunner/osv-scanner-<version>
-        # (bdelanghe/home bin/bd-ci-eval-runners). When that file, its directory and that directory's parent are root's and writable by no one else, the job
-        # reads it there and downloads nothing: no file its own uid could write is ever the source. Anywhere else (a runner without
-        # it, a hosted runner) it downloads as before. Either way the OSV_RUN check below decides what runs.
+        if: runner.environment == 'github-hosted'
+        env:
+          OSV_VERSION: v2.4.0
+          OSV_SHA256: 15314940c10d26af9c6649f150b8a47c1262e8fc7e17b1d1029b0e479e8ed8a0
         run: |
           set -euo pipefail
-          pre="/usr/local/lib/ghrunner/osv-scanner-${OSV_VERSION}"
-          if [ -f "$pre/osv-scanner" ] && [ ! -L "$pre" ] && [ ! -L "$pre/osv-scanner" ] \
-             && [ "$(stat -c '%u' "${pre%/*}" "$pre" "$pre/osv-scanner" | sort -u)" = 0 ] \
-             && [ -z "$(find "${pre%/*}" "$pre" "$pre/osv-scanner" -maxdepth 0 -perm /022)" ]; then
-            dir="$pre"
-            echo "osv-scanner: the root-owned preinstall at $pre"
-          else
-            dir="$(mktemp -d "$RUNNER_TEMP/osv.XXXXXXXX")"
-            curl -sSfL -o "$dir/osv-scanner" \
-              "https://github.com/google/osv-scanner/releases/download/${OSV_VERSION}/osv-scanner_linux_amd64"
-          fi
-          echo "OSV_DIR=$dir" >> "$GITHUB_ENV"
-          /usr/bin/python3 -I -c "$OSV_RUN" "$dir/osv-scanner" "$OSV_SHA256" --version
+          curl -sSfL -o /usr/local/bin/osv-scanner \
+            "https://github.com/google/osv-scanner/releases/download/${OSV_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SHA256}  /usr/local/bin/osv-scanner" | sha256sum -c -
+          chmod +x /usr/local/bin/osv-scanner
+          /usr/local/bin/osv-scanner --version
+
+      # Self-hosted (bd-ci-eval, bounded-systems/infra#1122): the scanner is the job's nixpkgs store path, realised by the runner's
+      # nix-daemon. Before trusting it, the job checks the two daemon settings that make the store path mean "these bytes":
+      # require-sigs is on, and the daemon does not trust this job's user or any of its groups (a trusted user can add unsigned
+      # paths). Then it checks that nothing on the path is writable by this user. Any failure, or no nix at all, fails the job.
+      # There is no fallback to PATH or to a download.
+      - name: Realise osv-scanner 2.7.0 from nixpkgs (self-hosted)
+        if: runner.environment != 'github-hosted'
+        run: |
+          set -euo pipefail
+          P=/nix/store/69jfy7z8hdbbdxnrzllx9qlx6yky3c78-osv-scanner-2.7.0
+          NIX=/nix/var/nix/profiles/default/bin
+          conf() { "$NIX/nix" --extra-experimental-features nix-command config show "$1"; }
+          refuse() { echo "::error::osv-scanner: $*; refusing to run the scanner"; exit 1; }
+          [ "$(conf require-sigs)" = true ] || refuse "the nix-daemon does not require signatures (require-sigs)"
+          tu=" $(conf trusted-users) "
+          case "$tu" in *" * "*|*" $(id -un) "*) refuse "the nix-daemon trusts this job's user ($(id -un)): trusted-users =$tu" ;; esac
+          for g in $(id -Gn); do
+            case "$tu" in *" @$g "*) refuse "the nix-daemon trusts this job's group $g: trusted-users =$tu" ;; esac
+          done
+          "$NIX/nix-store" --realise "$P" >/dev/null
+          for f in /nix/store "$P" "$P/bin" "$P/bin/osv-scanner"; do
+            if [ -w "$f" ]; then refuse "$f is writable by $(id -un)"; fi
+          done
+          "$P/bin/osv-scanner" --version
 
       # deno.lock has no osv-scanner extractor (see the coverage note below), but a
       # v4/v5 lock already CONTAINS the fully-resolved npm graph — Deno's npm-compat
@@ -388,8 +388,8 @@ jobs:
           # the tree instead of a silently weakened lane. Give it an `ignoreUntil` —
           # osv-scanner expires the entry itself and the finding returns (verified against
           # 2.4.0: past date => "unused ignores" and exit 1). REMEDIATION.md, rung 4.
-          # verified run: the job's OSV_RUN checks the bytes against the pin and executes those bytes (see the job env)
-          /usr/bin/python3 -I -c "$OSV_RUN" "$OSV_DIR/osv-scanner" "$OSV_SHA256" scan source "${lockargs[@]}"
+          # By absolute path, never PATH (see the job comment). A missing scanner exits 127, which the triage below fails in every mode.
+          "${{ runner.environment == 'github-hosted' && '/usr/local/bin/osv-scanner' || '/nix/store/69jfy7z8hdbbdxnrzllx9qlx6yky3c78-osv-scanner-2.7.0/bin/osv-scanner' }}" scan source "${lockargs[@]}"
           rc=$?
           set -e
           if [ "$rc" -eq 0 ]; then
