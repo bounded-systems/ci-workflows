@@ -45,8 +45,31 @@ def extract_step(name):
     return "\n".join(body) + "\n"
 
 
+# The scan step runs the scanner only through the job's pinned launcher (see OSV_RUN in
+# osv-scan.yml), which needs the real binary, its pin and /usr/bin/python3 -- none of which
+# exist here or in the nix sandbox. These tests are about the step's exit-code triage, so
+# the one launcher call is swapped for the stub on PATH. The launcher itself is tested
+# below (Launcher), against the same text the workflow carries.
+LAUNCH = '/usr/bin/python3 -I -c "$OSV_RUN" "$OSV_DIR/osv-scanner" "$OSV_SHA256" '
+
+
 def extract_scan_step():
-    return extract_step("Scan dependencies for known vulnerabilities")
+    body = extract_step("Scan dependencies for known vulnerabilities")
+    assert body.count(LAUNCH) == 1, "the scan step must call the scanner exactly once, through the pinned launcher"
+    return body.replace(LAUNCH, "osv-scanner ")
+
+
+def extract_launcher():
+    """The job-level OSV_RUN block (env:, `OSV_RUN: |`), dedented."""
+    lines = WORKFLOW.read_text().split("\n")
+    at = next(i for i, l in enumerate(lines) if l.strip() == "OSV_RUN: |")
+    base = len(lines[at]) - len(lines[at].lstrip()) + 2
+    body = []
+    for l in lines[at + 1:]:
+        if l.strip() and (len(l) - len(l.lstrip())) < base:
+            break
+        body.append(l[base:])
+    return "\n".join(body) + "\n"
 
 
 def extract_discovery_step():
@@ -287,6 +310,55 @@ class GraceExpiry(unittest.TestCase):
         # on a cleaned-up repo must not change behaviour in either direction.
         self.assertEqual(self.run_step(1, "false", self._offset(-1)).returncode, 1)
         self.assertEqual(self.run_step(0, "false", self._offset(-1)).returncode, 0)
+
+
+@unittest.skipUnless(hasattr(os, "memfd_create") and os.path.isdir("/proc/self/fd"), "the launcher execs from a memfd (Linux)")
+class Launcher(unittest.TestCase):
+    """OSV_RUN executes only bytes whose sha256 is the pin, and it executes the bytes it checked."""
+
+    def run_launcher(self, binary, pin, *args):
+        return subprocess.run([sys.executable, "-I", "-c", extract_launcher(), str(binary), pin, *args],
+                              capture_output=True, text=True, env={})
+
+    def stub(self, td, code):
+        p = pathlib.Path(td) / "osv-scanner"
+        p.write_text(f"#!/bin/sh\necho stub \"$@\"\nexit {code}\n")
+        p.chmod(0o755)
+        import hashlib
+        return p, hashlib.sha256(p.read_bytes()).hexdigest()
+
+    def test_the_pinned_bytes_run_with_their_arguments_and_exit_code(self):
+        with tempfile.TemporaryDirectory() as td:
+            p, pin = self.stub(td, 3)
+            r = self.run_launcher(p, pin, "scan", "source")
+            self.assertEqual(r.returncode, 3, r.stderr)
+            self.assertIn("stub scan source", r.stdout)
+
+    def test_a_wrong_pin_refuses_and_runs_nothing(self):
+        with tempfile.TemporaryDirectory() as td:
+            p, _ = self.stub(td, 0)
+            r = self.run_launcher(p, "0" * 64, "--version")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("does not match the pinned sha256", r.stderr)
+            self.assertNotIn("stub", r.stdout)
+
+    def test_a_swapped_file_refuses(self):
+        with tempfile.TemporaryDirectory() as td:
+            p, pin = self.stub(td, 0)
+            p.write_text("#!/bin/sh\necho swapped\n")
+            r = self.run_launcher(p, pin)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertNotIn("swapped", r.stdout)
+
+    def test_every_scanner_call_in_the_workflow_goes_through_the_launcher(self):
+        text = WORKFLOW.read_text()
+        calls = [l for l in text.split("\n") if "osv-scanner" in l and not l.strip().startswith("#")
+                 and re.search(r'(^|\s)("?\$[{]?(dir|OSV_DIR)[}]?/osv-scanner"?)(\s|$)', l)]
+        self.assertTrue(calls)
+        for l in calls:
+            if "curl" in l or "-o " in l:
+                continue
+            self.assertIn('/usr/bin/python3 -I -c "$OSV_RUN"', l, l)
 
 
 if __name__ == "__main__":
