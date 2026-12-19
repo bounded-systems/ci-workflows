@@ -550,8 +550,10 @@ class CleanShell(unittest.TestCase):
             stub = td / "osv-scanner"
             stub.write_text(f"#!/bin/sh\nenv > {dump}\nexit 0\n"); stub.chmod(0o755)
             script = td / "step.sh"; script.write_text(as_github(extract_scan_step(stub)))
+            # A name nobody has heard of yet, made up at test time: the allowlist must not need to know it to drop it.
+            unknown = "NEW_%s" % os.urandom(6).hex().upper()
             planted = {"LD_PRELOAD": "/nonexistent/evil.so", "NIX_CONFIG": "x", "NIX_REMOTE": "x", "PS4": "x", "IFS": "x",
-                       "GITHUB_ENV": "x", "OSV_EVIL": "x"}
+                       "GITHUB_ENV": "x", "OSV_EVIL": "x", unknown: "x"}
             r = subprocess.run(github_argv(script), capture_output=True, text=True,
                                env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "REPORT_ONLY": "false", "GRACE_EXPIRES": "",
                                     "TARGETS": "--lockfile=x.lock", "HOME": str(td), **planted})
@@ -559,6 +561,7 @@ class CleanShell(unittest.TestCase):
             names = {l.split("=", 1)[0] for l in dump.read_text().splitlines() if "=" in l and not l.startswith(" ")}
             allowed = {"REPORT_ONLY", "GRACE_EXPIRES", "TARGETS", "HOME", "PATH", "LC_ALL", "PWD", "SHLVL", "_", "OLDPWD"}
             self.assertLessEqual(names, allowed, names - allowed)
+            self.assertNotIn(unknown, dump.read_text())
             self.assertIn(f"PATH={CLEAN_PATH}\n", dump.read_text())
 
 
