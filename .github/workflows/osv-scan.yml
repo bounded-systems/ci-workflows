@@ -73,6 +73,19 @@ jobs:
     #                 the two steps that use it, never an env value (GITHUB_ENV can be written by the job). No nix there: the job fails.
     #   github-hosted the release binary, digest-pinned, into /usr/local/bin, as on main: the hosted VM is the job's alone.
     # Bump the self-hosted pin by editing both literals (test/test_scan_posture.py checks they agree).
+    #
+    # Every run step starts in a clean shell, and an allowlist decides its environment:
+    #   bash -p      reads no BASH_ENV or ENV file, imports no exported function (BASH_FUNC_*), and ignores SHELLOPTS, BASHOPTS,
+    #                CDPATH and GLOBIGNORE from the environment. --noprofile --norc read no startup file.
+    #   the prelude  each step's first three lines: unset every exported name except the ones that step lists in `keep`, then
+    #                set a fixed PATH. So LD_PRELOAD, NIX_CONFIG, NIX_REMOTE, PS4, a decoy first on PATH and whatever is found next
+    #                reach no program the step runs. Lines 2 and 3 are the same text in every step (test/test_scan_posture.py).
+    #   residual     the runner starts that one bash with the job's environment, so an LD_PRELOAD already in it loads into bash
+    #                before the prelude runs. Only this job's own uid can put it there (GITHUB_ENV, a caller's env:). That is the
+    #                shared-uid class, which own uids per runner close; the runner's own environment is root's (home#2542).
+    defaults:
+      run:
+        shell: /bin/bash -p --noprofile --norc -eu -o pipefail {0}
     steps:
       # Same pin as the org's .github/repo-standard.yml and required-baseline.yml, so
       # there is one checkout SHA to bump across the org rather than two.
@@ -114,7 +127,9 @@ jobs:
           OSV_VERSION: v2.4.0
           OSV_SHA256: 15314940c10d26af9c6649f150b8a47c1262e8fc7e17b1d1029b0e479e8ed8a0
         run: |
-          set -euo pipefail
+          keep=' OSV_VERSION OSV_SHA256 '   # the only inherited names this step reads (see the job comment)
+          for v in $(compgen -e); do case "$keep" in *" $v "*) ;; *) unset -v "$v" ;; esac; done
+          export PATH=/usr/bin:/bin LC_ALL=C
           curl -sSfL -o /usr/local/bin/osv-scanner \
             "https://github.com/google/osv-scanner/releases/download/${OSV_VERSION}/osv-scanner_linux_amd64"
           echo "${OSV_SHA256}  /usr/local/bin/osv-scanner" | sha256sum -c -
@@ -122,27 +137,47 @@ jobs:
           /usr/local/bin/osv-scanner --version
 
       # Self-hosted (bd-ci-eval, bounded-systems/infra#1122): the scanner is the job's nixpkgs store path, realised by the runner's
-      # nix-daemon. Before trusting it, the job checks the two daemon settings that make the store path mean "these bytes":
-      # require-sigs is on, and the daemon does not trust this job's user or any of its groups (a trusted user can add unsigned
-      # paths). Then it checks that nothing on the path is writable by this user. Any failure, or no nix at all, fails the job.
+      # nix-daemon. Before trusting it, the job asks the daemon itself, never the client's view of the config (NIX_CONFIG and a
+      # user nix.conf change what `nix config show` prints, not what the daemon does):
+      #   trust       `nix store info --json` is the daemon's answer for this connection, users and groups included. It must
+      #               say trusted false: a trusted client can add unsigned paths, and its client settings reach the daemon.
+      #   signatures  importing an unsigned input-addressed path (OSV_SIGPROBE, from tools/nix-sigprobe-export.py) must be
+      #               refused for a missing signature. If the daemon takes it, the job fails and names the probe path, which
+      #               then stays in the store until root deletes it. A probe already in the store fails the same way.
+      # Then nothing on the scanner's path may be writable by this job's user. Any failure, or no nix at all, fails the job.
       # There is no fallback to PATH or to a download.
       - name: Realise osv-scanner 2.7.0 from nixpkgs (self-hosted)
         if: runner.environment != 'github-hosted'
         run: |
-          set -euo pipefail
+          keep=' '   # the only inherited names this step reads (see the job comment)
+          for v in $(compgen -e); do case "$keep" in *" $v "*) ;; *) unset -v "$v" ;; esac; done
+          export PATH=/usr/bin:/bin LC_ALL=C
           P=/nix/store/69jfy7z8hdbbdxnrzllx9qlx6yky3c78-osv-scanner-2.7.0
           NIX=/nix/var/nix/profiles/default/bin
-          conf() { "$NIX/nix" --extra-experimental-features nix-command config show "$1"; }
+          PROBE=/nix/store/dnc9lkxgfk35d31ikc48j14qagl06620-osv-require-sigs-probe
+          OSV_SIGPROBE=AQAAAAAAAAANAAAAAAAAAG5peC1hcmNoaXZlLTEAAAABAAAAAAAAACgAAAAAAAAABAAAAAAAAAB0eXBlAAAAAAcAAAAAAAAAcmVndWxhcgAIAAAAAAAAAGNvbnRlbnRz1wAAAAAAAABib3VuZGVkLXN5c3RlbXMvY2ktd29ya2Zsb3dzIG9zdi1zY2FuOiBhbiB1bnNpZ25lZCBwcm9iZS4gSWYgdGhpcyBwYXRoIGlzIGluIGEgc3RvcmUsIHRoYXQgc3RvcmUncyBuaXgtZGFlbW9uIGFjY2VwdGVkIGFuIHVuc2lnbmVkIGltcG9ydCBmcm9tIGFuIHVudHJ1c3RlZCBjbGllbnQ6IGl0IGRvZXMgbm90IGVuZm9yY2UgcmVxdWlyZS1zaWdzLiBSb290IGRlbGV0ZXMgaXQuCgABAAAAAAAAACkAAAAAAAAATklYRQAAAABCAAAAAAAAAC9uaXgvc3RvcmUvZG5jOWxreGdmazM1ZDMxaWtjNDhqMTRxYWdsMDY2MjAtb3N2LXJlcXVpcmUtc2lncy1wcm9iZQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
           refuse() { echo "::error::osv-scanner: $*; refusing to run the scanner"; exit 1; }
-          [ "$(conf require-sigs)" = true ] || refuse "the nix-daemon does not require signatures (require-sigs)"
-          tu=" $(conf trusted-users) "
-          case "$tu" in *" * "*|*" $(id -un) "*) refuse "the nix-daemon trusts this job's user ($(id -un)): trusted-users =$tu" ;; esac
-          for g in $(id -Gn); do
-            case "$tu" in *" @$g "*) refuse "the nix-daemon trusts this job's group $g: trusted-users =$tu" ;; esac
-          done
-          "$NIX/nix-store" --realise "$P" >/dev/null
+          info="$("$NIX/nix" --extra-experimental-features nix-command --store daemon store info --json)" \
+            || refuse "the nix-daemon did not answer store info"
+          trusted="$(printf '%s' "$info" | python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin).get("trusted")))')" \
+            || refuse "the nix-daemon's store info is not JSON: $info"
+          case "$trusted" in
+            false|0) ;;
+            *) refuse "the nix-daemon trusts this job's connection, or did not say (trusted: $trusted)" ;;
+          esac
+          if "$NIX/nix-store" --store daemon --check-validity "$PROBE" 2>/dev/null; then
+            refuse "the unsigned probe $PROBE is already in the store, so this nix-daemon took an unsigned import before. It stays until root deletes it (nix-store --delete $PROBE) and the daemon requires signatures"
+          fi
+          if out="$(printf '%s' "$OSV_SIGPROBE" | base64 -d | "$NIX/nix-store" --store daemon --import 2>&1)"; then
+            refuse "the nix-daemon imported the unsigned probe $PROBE: it does not require signatures for this job. The probe stays in the store until root deletes it (nix-store --delete $PROBE)"
+          fi
+          case "$out" in
+            *"lacks a signature"*) echo "osv: the nix-daemon refused the unsigned probe: $out" ;;
+            *) refuse "the unsigned probe import failed, but not for a missing signature: $out" ;;
+          esac
+          "$NIX/nix-store" --store daemon --realise "$P" >/dev/null
           for f in /nix/store "$P" "$P/bin" "$P/bin/osv-scanner"; do
-            if [ -w "$f" ]; then refuse "$f is writable by $(id -un)"; fi
+            if [ -w "$f" ]; then refuse "$f is writable by this job's user"; fi
           done
           "$P/bin/osv-scanner" --version
 
@@ -164,8 +199,14 @@ jobs:
       - name: Convert deno.lock npm subsets to scannable SBOMs
         working-directory: ${{ inputs.scan-path }}
         run: |
-          set -euo pipefail
+          keep=' '   # the only inherited names this step reads (see the job comment)
+          for v in $(compgen -e); do case "$keep" in *" $v "*) ;; *) unset -v "$v" ;; esac; done
+          export PATH=/usr/bin:/bin LC_ALL=C
+          # git failing fails the step; grep's 1 means "no deno.lock" and is the only failure let through.
+          tracked="$(git ls-files)"
+          locks="$(printf '%s\n' "$tracked" | grep -E '(^|/)deno\.lock$')" || [ $? -eq 1 ]
           while IFS= read -r lock; do
+            [ -n "$lock" ] || continue
             out="$(dirname "$lock")/deno-lock.cdx.json"
             if [ -e "$out" ]; then
               echo "::error::$out already exists - refusing to overwrite a tracked file"
@@ -293,7 +334,7 @@ jobs:
           if __name__ == "__main__":
               raise SystemExit(main(sys.argv))
           PY
-          done < <(git ls-files | grep -E '(^|/)deno\.lock$' || true)
+          done <<< "$locks"
           # git ls-files, not find: git is the authority on what is tracked (see the
           # discovery step below for the full rationale). ls-files output is already
           # path-sorted, so conversion order — and therefore log order — is stable.
@@ -306,8 +347,8 @@ jobs:
       # that green for months; unblinded, the same tree reported 11 vulnerabilities
       # across 446 packages. Explicit --lockfile targets from `git ls-files` make the
       # class unrepresentable rather than detectable: every tracked lockfile is either
-      # scanned or reds the run out loud, and "nothing scannable" is a logged,
-      # deliberate pass instead of a silent one. Same fix as the .github repo's
+      # scanned or reds the run out loud, and "nothing scannable" fails the run, so it
+      # can never look like a clean scan or hide a failed enumeration. Same fix as the .github repo's
       # repo-standard.yml osv job (.github#102); this is .github#103.
       #
       # The basename list mirrors repo-standard.yml's: exact names osv-scanner 2.4.0
@@ -329,24 +370,35 @@ jobs:
         id: targets
         working-directory: ${{ inputs.scan-path }}
         run: |
-          set -euo pipefail
+          keep=' GITHUB_OUTPUT '   # the only inherited names this step reads (see the job comment)
+          for v in $(compgen -e); do case "$keep" in *" $v "*) ;; *) unset -v "$v" ;; esac; done
+          export PATH=/usr/bin:/bin LC_ALL=C
           names='Cargo.lock|composer.lock|Gemfile.lock|go.mod|mix.lock|package-lock.json|pnpm-lock.yaml|yarn.lock|bun.lock|poetry.lock|pdm.lock|uv.lock|Pipfile.lock|requirements.txt|renv.lock|pubspec.lock|conan.lock|packages.lock.json|gradle.lockfile|buildscript-gradle.lockfile|Package.resolved'
-          mapfile -t targets < <(git ls-files | grep -E "(^|/)(${names})\$" || true)
-          mapfile -t -O "${#targets[@]}" targets < <(find . -name deno-lock.cdx.json -not -path '*/node_modules/*' -not -path '*/.git/*' | sort)
+          # Every enumeration is a plain assignment, so git, find or sort failing fails the step (-e, pipefail). grep's 1 means
+          # "no match" and is the only failure let through.
+          tracked="$(git ls-files)"
+          found="$(printf '%s\n' "$tracked" | grep -E "(^|/)(${names})\$")" || [ $? -eq 1 ]
+          sboms="$(find . -name deno-lock.cdx.json -not -path '*/node_modules/*' -not -path '*/.git/*' | sort)"
+          targets=()
+          while IFS= read -r f; do
+            if [ -n "$f" ]; then targets+=("$f"); fi
+          done <<< "$found
+          $sboms"
+          if [ "${#targets[@]}" -eq 0 ]; then
+            # "Nothing scannable" and "scanned and clean" must never look alike (the hooksmith#108 tell was silence next to a
+            # green check), and a failed enumeration must never look like either. So zero targets is a failure: a repo with
+            # nothing to scan does not call this lane.
+            echo "::error::osv: no tracked lockfiles and no converted deno.lock SBOMs, so there is nothing to scan; failing rather than passing a scan that did not run."
+            exit 1
+          fi
           {
             echo "count=${#targets[@]}"
             echo 'args<<EOF'
-            for f in "${targets[@]+"${targets[@]}"}"; do echo "--lockfile=$f"; done
+            for f in "${targets[@]}"; do echo "--lockfile=$f"; done
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
-          if [ "${#targets[@]}" -eq 0 ]; then
-            # Explicit, because "nothing scannable" and "scanned and clean" must never
-            # look alike — the hooksmith#108 tell was silence next to a green check.
-            echo "::notice::osv: no tracked lockfiles and no converted deno.lock SBOMs — nothing scannable, passing explicitly."
-          else
-            printf 'osv: %d scan target(s):\n' "${#targets[@]}"
-            printf '  %s\n' "${targets[@]}"
-          fi
+          printf 'osv: %d scan target(s):\n' "${#targets[@]}"
+          printf '  %s\n' "${targets[@]}"
 
       - name: Scan dependencies for known vulnerabilities
         if: ${{ steps.targets.outputs.count != '0' }}
@@ -356,7 +408,10 @@ jobs:
           GRACE_EXPIRES: ${{ inputs.grace-expires }}
           TARGETS: ${{ steps.targets.outputs.args }}
         run: |
-          set -uo pipefail
+          keep=' REPORT_ONLY GRACE_EXPIRES TARGETS HOME '   # the only inherited names this step reads (see the job comment)
+          # HOME: osv-scanner is Go, and Go's user cache directory is under HOME on Linux; without it the scanner cannot run.
+          for v in $(compgen -e); do case "$keep" in *" $v "*) ;; *) unset -v "$v" ;; esac; done
+          export PATH=/usr/bin:/bin LC_ALL=C
           # The `if:` gate above skips this step when discovery found nothing, so an
           # empty target list here means the gate itself broke. Refuse to scan
           # nothing — a lane that cannot run must never report green.

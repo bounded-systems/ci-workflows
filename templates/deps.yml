@@ -43,8 +43,8 @@ name: deps
 # What a green check means: every lockfile ecosystem osv-scanner supports, plus the
 # npm subset of any v4/v5 deno.lock (converted in-lane). Still not scannable by
 # anything today, and logged per run: jsr-native deps and @jsr/* npm-compat mirrors
-# (OSV has no JSR ecosystem). A repo with nothing scannable passes rather than
-# red-lining.
+# (OSV has no JSR ecosystem). A repo with nothing scannable fails the lane, so do not
+# adopt this template in a repo with no lockfiles.
 #
 # Failure posture is HARD-FAIL, and this template now ships it that way — no `with:`
 # block at all. Adopt as-is and the check is honest from its first run: green means
