@@ -126,11 +126,23 @@ jobs:
         # is never what runs: every run goes through the job's OSV_RUN launcher (job env above), which executes only bytes that match
         # the pin. A swap at any moment makes the run fail; it cannot substitute a binary. OSV_DIR (GITHUB_ENV) only says where to
         # read: pointing it elsewhere reaches the same check.
+        # Fleet runners (bd-ci-eval) carry the scanner preinstalled ROOT-OWNED at /usr/local/lib/ghrunner/osv-scanner-<version>
+        # (bdelanghe/home bin/bd-ci-eval-runners). When that file, its directory and that directory's parent are root's and writable by no one else, the job
+        # reads it there and downloads nothing: no file its own uid could write is ever the source. Anywhere else (a runner without
+        # it, a hosted runner) it downloads as before. Either way the OSV_RUN check below decides what runs.
         run: |
           set -euo pipefail
-          dir="$(mktemp -d "$RUNNER_TEMP/osv.XXXXXXXX")"
-          curl -sSfL -o "$dir/osv-scanner" \
-            "https://github.com/google/osv-scanner/releases/download/${OSV_VERSION}/osv-scanner_linux_amd64"
+          pre="/usr/local/lib/ghrunner/osv-scanner-${OSV_VERSION}"
+          if [ -f "$pre/osv-scanner" ] && [ ! -L "$pre" ] && [ ! -L "$pre/osv-scanner" ] \
+             && [ "$(stat -c '%u' "${pre%/*}" "$pre" "$pre/osv-scanner" | sort -u)" = 0 ] \
+             && [ -z "$(find "${pre%/*}" "$pre" "$pre/osv-scanner" -maxdepth 0 -perm /022)" ]; then
+            dir="$pre"
+            echo "osv-scanner: the root-owned preinstall at $pre"
+          else
+            dir="$(mktemp -d "$RUNNER_TEMP/osv.XXXXXXXX")"
+            curl -sSfL -o "$dir/osv-scanner" \
+              "https://github.com/google/osv-scanner/releases/download/${OSV_VERSION}/osv-scanner_linux_amd64"
+          fi
           echo "OSV_DIR=$dir" >> "$GITHUB_ENV"
           /usr/bin/python3 -I -c "$OSV_RUN" "$dir/osv-scanner" "$OSV_SHA256" --version
 
