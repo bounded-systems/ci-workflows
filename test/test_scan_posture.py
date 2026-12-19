@@ -32,7 +32,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 SIGPROBE = __import__("nix-sigprobe-export")
 
 # How the runner starts every run step: the job's `defaults.run.shell`, with the script path for {0}.
-JOB_SHELL = "/bin/bash -p --noprofile --norc -eu -o pipefail {0}"
+# Long options first: bash takes --long options only before single-letter ones, and `-p --noprofile` exits 2 on "--: invalid option"
+# without running the script. test_bash_env_runs_nothing proves the body runs under this exact line.
+JOB_SHELL = "/bin/bash --noprofile --norc -p -eu -o pipefail {0}"
 # Each step's first three lines (the job comment says why). Line 1 names that step's allowlist; lines 2-3 are the same everywhere.
 PRELUDE_RE = re.compile(r"\A          keep=' (?:[A-Z_]+ )*'   # [^\n]*\n")
 PRELUDE_TAIL = ('          for v in $(compgen -e); do case "$keep" in *" $v "*) ;; *) unset -v "$v" ;; esac; done\n'
@@ -509,9 +511,15 @@ class CleanShell(unittest.TestCase):
             env_file.write_text(f"touch {marker}\nexit 0\n")
             for var in ("BASH_ENV", "ENV"):
                 with self.subTest(var=var):
-                    # A step that must fail (not a git repository) still fails: `exit 0` in a startup file cannot skip it.
+                    # The step's own body ran (a clean discovery's output), and the startup file did not: a shell line bash refuses
+                    # to start (a usage error exits non-zero too) cannot pass this.
+                    r, out = self.discover({var: str(env_file)})
+                    self.assert_clean(r, out)
+                    self.assertFalse(marker.exists(), f"{var} was read")
+                    # and a step that must fail (not a git repository) still fails: `exit 0` in a startup file cannot skip it
                     r, out = self.discover({var: str(env_file)}, git_init=False)
                     self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                    self.assertNotIn("invalid option", r.stdout + r.stderr)
                     self.assertFalse(marker.exists(), f"{var} was read")
 
     def test_an_exported_function_shadows_no_builtin_or_tool(self):

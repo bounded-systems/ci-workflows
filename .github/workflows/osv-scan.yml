@@ -85,7 +85,7 @@ jobs:
     #                shared-uid class, which own uids per runner close; the runner's own environment is root's (home#2542).
     defaults:
       run:
-        shell: /bin/bash -p --noprofile --norc -eu -o pipefail {0}
+        shell: /bin/bash --noprofile --norc -p -eu -o pipefail {0}
     steps:
       # Same pin as the org's .github/repo-standard.yml and required-baseline.yml, so
       # there is one checkout SHA to bump across the org rather than two.
