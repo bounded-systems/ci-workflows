@@ -234,7 +234,7 @@ jobs:
           # Findings = report rows not marked whitelisted. An empty report (header only,
           # or no data) is a clean scan; a report that is not parseable CSV raises and
           # fails the step.
-          findings="$(python3 - "${REPORT}" <<'PY'
+          findings="$(python3 -I - "${REPORT}" <<'PY'
           import csv, sys
           with open(sys.argv[1], newline="") as f:
               reader = csv.DictReader(f, strict=True)

@@ -136,7 +136,7 @@ jobs:
               echo "::error::$out already exists - refusing to overwrite a tracked file"
               exit 1
             fi
-            python3 - "$lock" "$out" <<'PY'
+            python3 -I - "$lock" "$out" <<'PY'
           #!/usr/bin/env python3
           # deno.lock (v4/v5) -> CycloneDX 1.5 SBOM, npm-registry subset only.
           #
