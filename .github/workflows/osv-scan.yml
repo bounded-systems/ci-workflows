@@ -64,6 +64,26 @@ jobs:
   deps:
     name: osv-scan
     runs-on: ${{ inputs.runs-on }}
+    # The pin and the launcher are job-wide and live only here, in the workflow text, which nothing at run time can rewrite (a
+    # file or GITHUB_ENV can be). OSV_RUN reads the scanner's bytes, checks their sha256 against OSV_SHA256, copies those same bytes
+    # into an anonymous in-memory file (memfd) and executes that: the bytes executed are the bytes checked. It runs as
+    # `/usr/bin/python3 -I -c "$OSV_RUN" <binary> <sha256> <args>` (absolute path: no PATH lookup; -I: no import from the working
+    # directory, no user site, no PYTHON* environment).
+    env:
+      OSV_VERSION: v2.4.0
+      OSV_SHA256: 15314940c10d26af9c6649f150b8a47c1262e8fc7e17b1d1029b0e479e8ed8a0
+      OSV_RUN: |
+        import hashlib, os, sys
+        path, want = sys.argv[1], sys.argv[2]
+        with open(path, "rb") as f:
+            data = f.read()
+        if hashlib.sha256(data).hexdigest() != want:
+            sys.exit(f"osv-scanner at {path} does not match the pinned sha256 {want}; refusing to run it")
+        fd = os.memfd_create("osv-scanner", 0)
+        view = memoryview(data)
+        while view:
+            view = view[os.write(fd, view):]
+        os.execv(f"/proc/self/fd/{fd}", ["osv-scanner"] + sys.argv[3:])
     steps:
       # Same pin as the org's .github/repo-standard.yml and required-baseline.yml, so
       # there is one checkout SHA to bump across the org rather than two.
@@ -100,20 +120,19 @@ jobs:
       # (egress policy), so the transparency-log inclusion proof was NOT checked. The
       # recipe in the repo README reproduces the check anywhere with open egress.
       - name: Install osv-scanner v2.4.0 (digest-pinned)
-        env:
-          OSV_VERSION: v2.4.0
-          OSV_SHA256: 15314940c10d26af9c6649f150b8a47c1262e8fc7e17b1d1029b0e479e8ed8a0
-        # Into the job's own RUNNER_TEMP, not /usr/local/bin: a self-hosted runner's job user cannot write there (curl exit 23 on
-        # bd-ci-eval, bounded-systems/infra#1122), and a hosted runner cleans RUNNER_TEMP the same way. Later steps find it on PATH.
+        # A self-hosted runner's job user cannot write /usr/local/bin (curl exit 23 on bd-ci-eval, bounded-systems/infra#1122), so the
+        # binary lands in a fresh mktemp directory (random name, mode 0700) under the job's RUNNER_TEMP, and NOTHING is added to PATH.
+        # A file can still be swapped by another process of the same user (several self-hosted runners share one user), so the file
+        # is never what runs: every run goes through the job's OSV_RUN launcher (job env above), which executes only bytes that match
+        # the pin. A swap at any moment makes the run fail; it cannot substitute a binary. OSV_DIR (GITHUB_ENV) only says where to
+        # read: pointing it elsewhere reaches the same check.
         run: |
           set -euo pipefail
-          bin="$RUNNER_TEMP/osv-bin"; mkdir -p "$bin"
-          curl -sSfL -o "$bin/osv-scanner" \
+          dir="$(mktemp -d "$RUNNER_TEMP/osv.XXXXXXXX")"
+          curl -sSfL -o "$dir/osv-scanner" \
             "https://github.com/google/osv-scanner/releases/download/${OSV_VERSION}/osv-scanner_linux_amd64"
-          echo "${OSV_SHA256}  $bin/osv-scanner" | sha256sum -c -
-          chmod +x "$bin/osv-scanner"
-          echo "$bin" >> "$GITHUB_PATH"
-          "$bin/osv-scanner" --version
+          echo "OSV_DIR=$dir" >> "$GITHUB_ENV"
+          /usr/bin/python3 -I -c "$OSV_RUN" "$dir/osv-scanner" "$OSV_SHA256" --version
 
       # deno.lock has no osv-scanner extractor (see the coverage note below), but a
       # v4/v5 lock already CONTAINS the fully-resolved npm graph — Deno's npm-compat
@@ -357,7 +376,8 @@ jobs:
           # the tree instead of a silently weakened lane. Give it an `ignoreUntil` —
           # osv-scanner expires the entry itself and the finding returns (verified against
           # 2.4.0: past date => "unused ignores" and exit 1). REMEDIATION.md, rung 4.
-          osv-scanner scan source "${lockargs[@]}"
+          # verified run: the job's OSV_RUN checks the bytes against the pin and executes those bytes (see the job env)
+          /usr/bin/python3 -I -c "$OSV_RUN" "$OSV_DIR/osv-scanner" "$OSV_SHA256" scan source "${lockargs[@]}"
           rc=$?
           set -e
           if [ "$rc" -eq 0 ]; then
