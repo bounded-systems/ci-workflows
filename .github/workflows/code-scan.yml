@@ -16,8 +16,8 @@ name: code-scan
 # SAME SUPPLY-CHAIN POLICY AS osv-scan.yml (see its header): the org enforces full-SHA
 # pinning and a third-party action can invoke nested actions by tag, which pinning the
 # parent cannot exempt. So no gitleaks-action and no semgrep action. gitleaks is a release
-# binary pinned by version + sha256; zizmor and actionlint likewise; Semgrep is a container image pinned
-# by digest. The
+# binary pinned by version + sha256; zizmor, actionlint and uv likewise; Semgrep is an exact
+# PyPI version that uv installs, its dependencies resolved as of its release. The
 # only `uses:` are first-party actions/* pinned by full SHA.
 #
 # All tools always run, and every result is visible in the log, before a final triage
@@ -127,19 +127,32 @@ jobs:
           echo "gitleaks exited ${rc}"
           exit 0
 
-      # WHY A DIGEST-PINNED IMAGE AND NOT `pip install semgrep==X --require-hashes`:
-      # --require-hashes demands a hash for EVERY transitive dependency, so the pin would
-      # be a ~60-line generated requirements file that has to be regenerated and
-      # re-reviewed on every bump, and the wheel set differs per Python/platform. The
-      # image digest is ONE content-addressed pin covering the Python deps and
-      # semgrep-core together; `docker run` refuses an image whose content does not
-      # match it. The tag in the comment is for humans only: the digest is the control.
-      #
-      # The digest below is the multi-arch OCI index for semgrep/semgrep:1.188.0. It was
-      # verified by fetching the index manifest from the Docker Hub registry API and
-      # running sha256sum over the bytes (a manifest's digest IS the sha256 of its bytes),
-      # not by copying the registry's digest header.
-      #
+      # SEMGREP COMES FROM PYPI, NOT DOCKER HUB. It used to be the semgrep/semgrep image,
+      # pinned by digest. Docker Hub's anonymous pull limit is shared by every hosted
+      # runner, so the pull failed with "429 Too Many Requests" (and at times "authentication
+      # required - incorrect username or password") and semgrep exited 125 on every PR.
+      # The pin is now three parts:
+      #   - uv: a release archive pinned by version + sha256, like gitleaks above. The
+      #     sha256 was computed over the downloaded bytes and matched uv's published .sha256.
+      #   - semgrep: an exact version (the same one the image carried). One PyPI wheel
+      #     holds the Python package and semgrep-core together.
+      #   - its dependencies: resolved with --exclude-newer at the semgrep release's
+      #     upload time, so they resolve the same way on every run.
+      # A --require-hashes requirements file would pin every wheel by content. It was not
+      # used: the file is ~60 generated lines to regenerate and review on every bump.
+      - name: Install uv (pinned)
+        env:
+          UV_VERSION: 0.13.16
+          UV_SHA256: 26978cb79bfc8ce241cbe9d991003bd83a261c4e585d54c8a02901ee4783f806
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "${RUNNER_TEMP}/uv.tar.gz" \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${UV_SHA256}  ${RUNNER_TEMP}/uv.tar.gz" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/uv-bin"
+          tar -xzf "${RUNNER_TEMP}/uv.tar.gz" -C "${RUNNER_TEMP}/uv-bin" --strip-components=1
+          echo "${RUNNER_TEMP}/uv-bin" >> "$GITHUB_PATH"
+
       # RUN-TIME NETWORK DEPENDENCY, STATED PLAINLY: `--config p/default` makes Semgrep
       # fetch its RULES from the semgrep.dev registry on every run. The engine is pinned;
       # the ruleset is NOT. Rules can change between two runs of the same commit, so a PR
@@ -151,22 +164,21 @@ jobs:
       - name: Scan code for insecure patterns (Semgrep OSS)
         id: semgrep
         env:
-          # semgrep/semgrep:1.188.0
-          SEMGREP_IMAGE: semgrep/semgrep@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
+          SEMGREP_VERSION: 1.188.0
+          # The upload time of semgrep 1.188.0 on PyPI: no dependency newer than this.
+          SEMGREP_EXCLUDE_NEWER: "2026-12-03T00:00:00Z"
           SCAN_PATH: ${{ inputs.scan-path }}
         run: |
           set -uo pipefail
           set +e
           raw="${RUNNER_TEMP:-/tmp}/lane-raw"; mkdir -p "${raw}" 2>/dev/null || raw=.; t0="$(date +%s)"
-          # --user keeps files the container touches owned by the runner user, and
-          # HOME=/tmp gives Semgrep a writable home under that unprivileged uid.
           # lane-metrics: --json-output writes Semgrep's JSON (paths.scanned, results,
           # version) beside the text report in the log; same run, no second scan.
-          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
-            -v "${PWD}/${SCAN_PATH}:/src" -v "${raw}:/lane-raw" -w /src \
-            "${SEMGREP_IMAGE}" \
-            semgrep scan --config p/default --error --metrics=off --disable-version-check \
-              --json-output=/lane-raw/semgrep.json
+          out="$(cd "${raw}" && pwd)/semgrep.json"
+          ( cd "${SCAN_PATH}" && uv tool run --exclude-newer "${SEMGREP_EXCLUDE_NEWER}" \
+              --from "semgrep==${SEMGREP_VERSION}" semgrep \
+              scan --config p/default --error --metrics=off --disable-version-check \
+                --json-output="${out}" )
           rc=$?
           echo "${t0} $(date +%s)" > "${raw}/semgrep.time"; echo "${rc}" > "${raw}/semgrep.rc"
           echo "rc=${rc}" >> "$GITHUB_OUTPUT"
