@@ -263,7 +263,7 @@ jobs:
           fi
           # Count findings and classify failures in one strict pass. Prints
           # "<tool failures> <trivy findings> <tflint findings>" or raises.
-          counts="$(python3 - "${OUT}" <<'PY'
+          counts="$(python3 -I - "${OUT}" <<'PY'
           import json, os, sys
           out = sys.argv[1]
           targets = [l for l in open(os.path.join(out, "targets.txt")).read().splitlines() if l]
