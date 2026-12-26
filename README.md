@@ -128,9 +128,10 @@ locally with `nix flake check`. Unsupported lock versions (v3 and older) produce
 `::warning::` and are skipped, not a red X — they were previously scanned as nothing at
 all, and adoption should not force lock migrations.
 
-A repo with nothing scannable passes explicitly — the discovery step logs "nothing
-scannable, passing explicitly" and the scan step is skipped — rather than red-lining.
-"Scanned nothing" and "scanned and clean" are always distinguishable in the log.
+A repo with nothing scannable fails the lane: the discovery step says "nothing to scan"
+and exits 1. A green check always means a scan ran, so "scanned nothing", "could not
+enumerate" and "scanned and clean" can never look alike. A repo with no lockfiles does
+not call this lane.
 
 **Scans run on PR/push only.** An advisory published *after* a lock merges goes unnoticed
 until the next change. Cheap fix, per caller: add a `schedule:` cron to the caller
